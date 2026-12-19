@@ -2,6 +2,10 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.8.1
+
+- Android: App-Symbol wieder mit dunklem Hintergrund
+
 ## 1.8.0
 
 - Ist das NAS nicht erreichbar, landet der Download auf dem Gerät: im selbst gewählten Ordner, sonst im Standardordner
