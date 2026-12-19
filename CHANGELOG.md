@@ -2,6 +2,11 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.8.0
+
+- Ist das NAS nicht erreichbar, landet der Download auf dem Gerät: im selbst gewählten Ordner, sonst im Standardordner
+- Die installierte Version steht in den Einstellungen
+
 ## 1.7.1
 
 - Logo ohne schwarzen Hintergrund

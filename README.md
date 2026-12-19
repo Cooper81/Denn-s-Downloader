@@ -71,6 +71,7 @@ Anbieters, zu dessen Nutzung du berechtigt bist, und speicherst nur, was du spei
 Es gibt weder Werbung noch Tracking: Die App spricht nur mit deinem Anbieter und deinem NAS und fragt bei GitHub nach
 neuen Versionen.
 
+- Ist das NAS nicht erreichbar, landet ein neuer Download auf dem Gerät: im selbst gewählten Ordner, sonst im Standardordner.
 - Standardordner: unter Windows `Downloads\Denns Downloader`, unter Android `Download/Denns Downloader`.
 - Unter Android läuft das Laden bei ausgeschaltetem Bildschirm weiter; wischst du die App weg, setzt es beim nächsten Start fort.
 

@@ -348,7 +348,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
         spacing: 4,
         children: [
           Text(
-            status.join(' · '),
+            [
+              ...status,
+              if (item.fallback) 'NAS nicht erreichbar, auf dem Gerät',
+            ].join(' · '),
             style: TextStyle(
               color: switch (item.state) {
                 DownloadState.failed => AppColors.error,

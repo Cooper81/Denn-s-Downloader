@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
 import '../app_model.dart';
 import '../nas/nas.dart';
+import '../storage/storage.dart';
 import '../update/update_dialog.dart';
 import '../update/update_service.dart';
 import 'nas_dialogs.dart';
@@ -203,6 +205,7 @@ class _UpdateButton extends StatefulWidget {
 
 class _UpdateButtonState extends State<_UpdateButton> {
   bool _busy = false;
+  final Future<PackageInfo> _info = PackageInfo.fromPlatform();
 
   Future<void> _check() async {
     setState(() => _busy = true);
@@ -226,10 +229,27 @@ class _UpdateButtonState extends State<_UpdateButton> {
   }
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    icon: const Icon(Icons.system_update_alt),
-    label: Text(_busy ? 'Suche …' : 'Nach Updates suchen'),
-    onPressed: _busy ? null : _check,
+  Widget build(BuildContext context) => Wrap(
+    spacing: 16,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      OutlinedButton.icon(
+        icon: const Icon(Icons.system_update_alt),
+        label: Text(_busy ? 'Suche …' : 'Nach Updates suchen'),
+        onPressed: _busy ? null : _check,
+      ),
+      FutureBuilder<PackageInfo>(
+        future: _info,
+        builder: (context, snapshot) => switch (snapshot.data) {
+          final info? => Text(
+            'Installiert: Version ${info.version}',
+            style: const TextStyle(color: AppColors.textMuted),
+          ),
+          null => const SizedBox.shrink(),
+        },
+      ),
+    ],
   );
 }
 
@@ -332,6 +352,11 @@ class _FolderFieldState extends State<_FolderField> {
       onSubmitted: _apply,
       decoration: InputDecoration(
         labelText: widget.series ? 'Ordner für Serien' : 'Ordner für Filme',
+        helperText: isNetworkPath(_current)
+            ? 'Ist das NAS nicht erreichbar: '
+                  '${widget.model.localFolder(series: widget.series)}'
+            : null,
+        helperMaxLines: 2,
       ),
     );
     final buttons = [

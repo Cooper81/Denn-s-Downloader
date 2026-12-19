@@ -100,6 +100,7 @@ class AppModel extends ChangeNotifier {
       resolveUri: (item) => item.uri(_credentials[item.profile]!),
       onBusy: onBusy,
       prepare: _prepare,
+      fallbackFolder: (episode) => fallbackFolder(series: episode),
       storage: storage,
     );
   }
@@ -130,12 +131,30 @@ class AppModel extends ChangeNotifier {
   bool _loaded = false;
   String? _movieFolder;
   String? _seriesFolder;
+
+  /// Der zuletzt selbst gewählte Ordner auf dem Gerät.
+  String? _localMovieFolder;
+  String? _localSeriesFolder;
   Future<Catalog<XtreamMovie>>? _movies;
   Future<Catalog<XtreamSeries>>? _series;
 
   String get movieFolder => _movieFolder ?? p.join(defaultRoot, 'Filme');
   String get seriesFolder => _seriesFolder ?? p.join(defaultRoot, 'Serien');
   bool get signedIn => client != null;
+
+  /// Der Ausweichordner, wenn das NAS fehlt, ohne Prüfung.
+  String localFolder({required bool series}) =>
+      (series ? _localSeriesFolder : _localMovieFolder) ??
+      p.join(defaultRoot, series ? 'Serien' : 'Filme');
+
+  /// Der selbst gewählte Ordner, wenn sich dort schreiben lässt, sonst der
+  /// Standardordner.
+  Future<String> fallbackFolder({required bool series}) async {
+    final own = series ? _localSeriesFolder : _localMovieFolder;
+    if (own != null && await isWritable(own, storage)) return own;
+    return p.join(defaultRoot, series ? 'Serien' : 'Filme');
+  }
+
   List<NasServer> get servers => List.unmodifiable(_servers);
   List<Profile> get profiles => List.unmodifiable(_profiles);
   Profile? get active => _profiles.where((p) => p.id == _activeId).firstOrNull;
@@ -143,12 +162,19 @@ class AppModel extends ChangeNotifier {
 
   File get _settings => File(p.join(dataDirectory.path, 'settings.json'));
 
+  static String? _ownLocal(String? folder) =>
+      folder == null || isNetworkPath(folder) ? null : folder;
+
   Future<void> start() async {
     try {
       if (await _settings.exists()) {
         final json = jsonDecode(await _settings.readAsString()) as Map;
         _movieFolder = json['movieFolder'] as String?;
         _seriesFolder = json['seriesFolder'] as String?;
+        _localMovieFolder =
+            json['localMovieFolder'] as String? ?? _ownLocal(_movieFolder);
+        _localSeriesFolder =
+            json['localSeriesFolder'] as String? ?? _ownLocal(_seriesFolder);
         final servers = json['nas'];
         if (servers is List) {
           _servers.addAll(servers.map(NasServer.fromJson).nonNulls);
@@ -375,8 +401,10 @@ class AppModel extends ChangeNotifier {
     }
     if (series) {
       _seriesFolder = folder;
+      _localSeriesFolder = _ownLocal(folder) ?? _localSeriesFolder;
     } else {
       _movieFolder = folder;
+      _localMovieFolder = _ownLocal(folder) ?? _localMovieFolder;
     }
     await _save();
     notifyListeners();
@@ -491,6 +519,8 @@ class AppModel extends ChangeNotifier {
         'nas': [for (final s in _servers) s.toJson()],
         'movieFolder': _movieFolder,
         'seriesFolder': _seriesFolder,
+        'localMovieFolder': _localMovieFolder,
+        'localSeriesFolder': _localSeriesFolder,
       }),
     );
   }

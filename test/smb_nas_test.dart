@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:denns_downloader/app_model.dart';
 import 'package:denns_downloader/download/download_item.dart';
+import 'package:denns_downloader/nas/nas.dart';
 import 'package:denns_downloader/nas/nas_client.dart';
 import 'package:denns_downloader/nas/smb_nas.dart';
 import 'package:denns_downloader/ui/nas_dialogs.dart';
@@ -214,6 +215,85 @@ void main() {
     await server.close();
     await temp.delete(recursive: true);
   });
+
+  for (final own in [true, false]) {
+    final where = own ? 'im selbst gewählten Ordner' : 'im Standardordner';
+    test('ohne NAS landet der Download $where', () async {
+      HttpOverrides.global = null;
+      final server = await FakeServer.start();
+      await prepare();
+      var off = false;
+      nas = SmbNas(
+        open: ({required host, required username, required password}) async {
+          if (off) throw const SocketException('aus');
+          return DiskNas(Directory(p.join(temp.path, 'nas')));
+        },
+      );
+      final root = p.join(temp.path, 'standard');
+      model = AppModel(
+        dataDirectory: Directory(p.join(temp.path, 'data')),
+        defaultRoot: root,
+        passwords: MemoryPasswords(),
+        nas: nas,
+      );
+      await model.saveProfile(
+        name: '',
+        server: server.url,
+        username: 'anna',
+        password: 'geheim',
+      );
+      await model.saveNas(
+        name: '',
+        address: 'kiste',
+        share: 'Server',
+        username: 'anna',
+        password: 'x',
+      );
+      final chosen = p.join(temp.path, 'eigene');
+      if (own) {
+        expect(await model.setFolder(chosen, series: false), isTrue);
+      }
+      expect(await model.setFolder(r'\\kiste\Server', series: false), isTrue);
+      // Ab jetzt ist das NAS aus, auch für die schon offene Verbindung.
+      off = true;
+      await nas
+          .connect(
+            const NasServer(id: 9, name: 'x', host: 'kiste', username: 'neu'),
+            'x',
+          )
+          .then((_) {}, onError: (Object _) {});
+
+      await model.download(
+        const XtreamMovie(
+          id: 11,
+          name: 'Die Reise',
+          categoryId: '1',
+          extension: 'mkv',
+        ),
+      );
+      final end = DateTime.now().add(const Duration(seconds: 20));
+      while (model.downloads.items.single.state != DownloadState.done) {
+        if (DateTime.now().isAfter(end)) {
+          fail('${model.downloads.items.single.toJson()}');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final item = model.downloads.items.single;
+      expect(item.fallback, isTrue);
+      expect(
+        item.path,
+        p.join(
+          own ? chosen : p.join(root, 'Filme'),
+          'Die Reise',
+          'Die Reise [11].mkv',
+        ),
+      );
+      expect(await File(item.path).readAsBytes(), server.video);
+      await model.downloads.close();
+      await server.close();
+      await temp.delete(recursive: true);
+    });
+  }
 
   testWidgets('die Ordnerwahl liest über die NAS-Verbindung', (tester) async {
     await tester.runAsync(() async {

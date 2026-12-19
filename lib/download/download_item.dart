@@ -23,6 +23,7 @@ class DownloadItem {
     this.total = 0,
     this.state = DownloadState.waiting,
     this.error,
+    this.fallback = false,
   });
 
   /// Zielpfad: `<Filme>\<Name>\<Name> [id].mkv`.
@@ -106,6 +107,37 @@ class DownloadItem {
   final DownloadState state;
   final String? error;
 
+  /// Das NAS war nicht erreichbar, deshalb liegt die Datei auf dem Gerät.
+  final bool fallback;
+
+  /// Derselbe Titel unter [folder] statt im bisherigen Ordner. Die Unterordner
+  /// (Name, bei Folgen Serie und Staffel) bleiben.
+  DownloadItem movedTo(String folder) {
+    String? move(String? old, int levels) {
+      if (old == null) return null;
+      final parts = contextOf(old).split(old);
+      return contextOf(folder)
+          .joinAll([folder, ...parts.sublist(parts.length - levels)]);
+    }
+
+    final levels = isEpisode ? 3 : 2;
+    return DownloadItem(
+      profile: profile,
+      isEpisode: isEpisode,
+      id: id,
+      extension: extension,
+      label: label,
+      path: move(path, levels)!,
+      poster: poster,
+      posterPath: move(posterPath, 2),
+      thumb: thumb,
+      thumbPath: move(thumbPath, levels),
+      total: total,
+      state: state,
+      fallback: true,
+    );
+  }
+
   String get key => isEpisode ? episodeKey(profile, id) : movieKey(profile, id);
   String get partPath => '$path.part';
   double? get progress => total <= 0 ? null : (received / total).clamp(0, 1);
@@ -137,6 +169,7 @@ class DownloadItem {
       state: next,
       // Eine Fehlermeldung gehört nur zum gescheiterten Zustand.
       error: next == DownloadState.failed ? error ?? this.error : null,
+      fallback: fallback,
     );
   }
 
@@ -158,6 +191,7 @@ class DownloadItem {
         ? DownloadState.waiting.name
         : state.name,
     'error': error,
+    'fallback': fallback,
   };
 
   static DownloadItem? fromJson(Object? json) {
@@ -190,6 +224,7 @@ class DownloadItem {
           DownloadState.values.asNameMap()[json['state']] ??
           DownloadState.paused,
       error: json['error'] as String?,
+      fallback: json['fallback'] == true,
     );
   }
 }

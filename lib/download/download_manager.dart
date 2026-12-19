@@ -19,6 +19,7 @@ class DownloadManager extends ChangeNotifier {
     required this.resolveUri,
     this.onBusy,
     this.prepare,
+    this.fallbackFolder,
     this.storage = const FileStorage(),
     this.retryDelay = const Duration(minutes: 1),
     Dio? dio,
@@ -47,6 +48,13 @@ class DownloadManager extends ChangeNotifier {
 
   /// Läuft vor jedem Download, etwa um am NAS anzumelden.
   final Future<void> Function(String path)? prepare;
+
+  /// Wohin ein Titel geht, dessen NAS nicht erreichbar ist.
+  final Future<String> Function(bool episode)? fallbackFolder;
+
+  /// Je Freigabe, ob sie eben erreichbar war. Sonst wartete jede Folge einer
+  /// Staffel erneut auf ein ausgeschaltetes NAS.
+  final _reached = <String, ({DateTime time, bool ok})>{};
   final Dio _dio;
 
   static const maxRetries = 30;
@@ -138,8 +146,51 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  Future<bool> _reachable(String path) async {
+    final share = contextOf(path).split(path).first.toLowerCase();
+    final last = _reached[share];
+    if (last != null &&
+        DateTime.now().difference(last.time) < const Duration(seconds: 30)) {
+      return last.ok;
+    }
+    var ok = true;
+    try {
+      await prepare?.call(path);
+      await storage.createDirectory(contextOf(path).dirname(path));
+    } on NasException {
+      ok = false;
+    } on FileSystemException {
+      ok = false;
+    }
+    _reached[share] = (time: DateTime.now(), ok: ok);
+    return ok;
+  }
+
+  /// Ist das NAS nicht erreichbar, zieht ein noch nicht begonnener Download
+  /// auf das Gerät um. Angefangene bleiben und werden dort fortgesetzt.
+  Future<void> _avoidLostNas(String key) async {
+    final item = find(key);
+    final folder = fallbackFolder;
+    if (item == null ||
+        folder == null ||
+        item.received > 0 ||
+        item.state == DownloadState.done ||
+        !isNetworkPath(item.path) ||
+        await _reachable(item.path)) {
+      return;
+    }
+    final target = await folder(item.isEpisode);
+    // Inzwischen kann er angehalten oder entfernt worden sein.
+    _update(
+      key,
+      (i) => i.received > 0 || !isNetworkPath(i.path) ? i : i.movedTo(target),
+    );
+    await _save();
+  }
+
   void _queuePictures(String key) {
     _pictures = _pictures.then((_) async {
+      if (!_disposed) await _avoidLostNas(key);
       final item = find(key);
       // Inzwischen gelöscht oder fertig geladen?
       if (_disposed || item == null || item.state == DownloadState.done) return;
@@ -358,6 +409,7 @@ class DownloadManager extends ChangeNotifier {
     }
     await _waitPictures();
     if (cancel.isCancelled) return;
+    item = find(key) ?? item;
     _update(key, (i) => i.copyWith(state: DownloadState.running));
     try {
       await prepare?.call(item.path);
