@@ -2,6 +2,10 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.7.1
+
+- Logo ohne schwarzen Hintergrund
+
 ## 1.7.0
 
 - Erste öffentliche Version für Windows und Android
