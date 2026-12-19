@@ -1,0 +1,649 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+
+import '../nas/nas.dart';
+import '../storage/storage.dart';
+import 'download_item.dart';
+
+/// Lädt nacheinander, damit Anbieter mit nur einer Verbindung nicht blockieren,
+/// und setzt abgebrochene Downloads dort fort, wo sie endeten. Bis zum Ende
+/// heißt die Datei ".part".
+class DownloadManager extends ChangeNotifier {
+  DownloadManager({
+    required this.stateFile,
+    required this.resolveUri,
+    this.onBusy,
+    this.prepare,
+    this.storage = const FileStorage(),
+    this.retryDelay = const Duration(minutes: 1),
+    Dio? dio,
+  }) : _dio =
+           dio ??
+           // Kommt nichts mehr, soll der Download scheitern und neu beginnen
+           // statt für immer zu hängen.
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 20),
+               receiveTimeout: const Duration(seconds: 60),
+               headers: {'User-Agent': 'DennsDownloader'},
+             ),
+           );
+
+  /// Hier merkt sich die App die Liste.
+  final File stateFile;
+  final Storage storage;
+
+  /// Adresse zum Laden. Sie enthält die Zugangsdaten und wird nie gespeichert.
+  final Uri Function(DownloadItem item) resolveUri;
+
+  /// Meldet, ob gerade geladen wird, um den Ruhezustand zu verhindern.
+  final void Function(bool busy)? onBusy;
+  final Duration retryDelay;
+
+  /// Läuft vor jedem Download, etwa um am NAS anzumelden.
+  final Future<void> Function(String path)? prepare;
+  final Dio _dio;
+
+  static const maxRetries = 30;
+  static const _waits = [1, 1, 2, 5, 10];
+  static const _block = 1 << 20;
+  static const _imageTypes = ['jpg', 'jpeg', 'png', 'webp'];
+
+  var _items = <DownloadItem>[];
+  List<DownloadItem> get items => _items;
+
+  String? _active;
+  CancelToken? _cancel;
+  Future<void> _run = Future.value();
+  Future<void> _saving = Future.value();
+
+  /// Die noch ausstehenden Bilder.
+  Future<void> _pictures = Future.value();
+  final _stopPictures = CancelToken();
+  final _retries = <String, int>{};
+  final _failedAt = <String, int>{};
+  final _timers = <String, Timer>{};
+  ({DateTime time, int bytes, double speed})? _speed;
+  bool _disposed = false;
+
+  DownloadItem? find(String key) =>
+      _items.where((i) => i.key == key).firstOrNull;
+
+  /// Byte je Sekunde des laufenden Downloads.
+  double? speedOf(String key) {
+    final speed = _speed?.speed ?? 0;
+    return _active == key && speed > 0 ? speed : null;
+  }
+
+  bool willRetry(String key) => _timers.containsKey(key);
+
+  Future<void> load() async {
+    try {
+      if (await stateFile.exists()) {
+        final json = jsonDecode(await stateFile.readAsString());
+        _items = [
+          if (json is List)
+            for (final entry in json) ?DownloadItem.fromJson(entry),
+        ];
+      }
+    } on Object {
+      // Eine beschädigte Liste darf den Start nicht verhindern.
+      _items = [];
+    }
+    for (final item in _items) {
+      if (item.state == DownloadState.failed) _retryLater(item.key);
+    }
+    _changed();
+    _next();
+  }
+
+  /// Reiht die Titel ein. Vorhandene, nicht fertige Einträge werden fortgesetzt.
+  Future<void> enqueue(List<DownloadItem> added) async {
+    final list = [..._items];
+    for (final item in added) {
+      final index = list.indexWhere((i) => i.key == item.key);
+      if (index < 0) {
+        list.add(item);
+      } else if (list[index].state == DownloadState.done &&
+          await _missing(list[index].path)) {
+        // Die Datei wurde inzwischen gelöscht oder verschoben: neu laden.
+        list[index] = item;
+      } else if (list[index].state != DownloadState.done &&
+          list[index].state != DownloadState.running) {
+        _forgetRetry(item.key);
+        list[index] = list[index].copyWith(state: DownloadState.waiting);
+      }
+    }
+    _items = list;
+    // Erst die Bilder, auch die der wartenden Folgen, danach die Videos.
+    for (final item in added) {
+      _queuePictures(item.key);
+    }
+    _changed();
+    await _save();
+    _next();
+  }
+
+  Future<bool> _missing(String path) async {
+    try {
+      return await storage.length(path) == null;
+    } on FileSystemException {
+      // Nicht erreichbar: lieber nichts neu laden.
+      return false;
+    }
+  }
+
+  void _queuePictures(String key) {
+    _pictures = _pictures.then((_) async {
+      final item = find(key);
+      // Inzwischen gelöscht oder fertig geladen?
+      if (_disposed || item == null || item.state == DownloadState.done) return;
+      await _saveImages(item);
+    });
+  }
+
+  /// Währenddessen kommen oft noch Folgen dazu.
+  Future<void> _waitPictures() async {
+    Future<void> pictures;
+    do {
+      pictures = _pictures;
+      await pictures;
+    } while (!identical(pictures, _pictures));
+  }
+
+  Future<void> pause(String key) async {
+    if (_active == key) _cancel?.cancel();
+    _forgetRetry(key);
+    _update(
+      key,
+      (i) => i.state == DownloadState.done
+          ? i
+          : i.copyWith(state: DownloadState.paused),
+    );
+    await _save();
+  }
+
+  Future<void> resume(String key) async {
+    // Von Hand gestartet: Die Versuche zählen von vorn.
+    _forgetRetry(key);
+    _update(
+      key,
+      (i) => i.state == DownloadState.done || i.state == DownloadState.running
+          ? i
+          : i.copyWith(state: DownloadState.waiting),
+    );
+    await _save();
+    _next();
+  }
+
+  /// Alles auf einmal, sonst begänne beim Anhalten schon der nächste.
+  Future<void> pauseAll() async {
+    for (final item in _items) {
+      _forgetRetry(item.key);
+    }
+    _items = [
+      for (final i in _items)
+        i.state == DownloadState.done
+            ? i
+            : i.copyWith(state: DownloadState.paused),
+    ];
+    _cancel?.cancel();
+    _changed();
+    await _save();
+  }
+
+  Future<void> resumeAll() async {
+    for (final item in _items) {
+      if (item.state != DownloadState.done) await resume(item.key);
+    }
+  }
+
+  /// Entfernt den Eintrag. Eine angefangene Datei wird immer gelöscht, eine
+  /// fertige nur mit [deleteFile].
+  Future<void> remove(String key, {bool deleteFile = false}) async {
+    final item = find(key);
+    if (item == null) return;
+    final running = _active == key;
+    if (running) _cancel?.cancel();
+    _forgetRetry(key);
+    _items = [
+      for (final i in _items)
+        if (i.key != key) i,
+    ];
+    _changed();
+    await _save();
+    // Windows löscht keine geöffnete Datei.
+    if (running) await _run;
+    // Kein Bild soll nach dem Aufräumen noch ankommen.
+    await _pictures;
+    // Ein anderes Profil kann dasselbe Ziel haben, dann bleiben die Dateien.
+    if (_items.any((i) => i.path == item.path)) return;
+    try {
+      await storage.delete(item.partPath);
+      // Das Folgenbild gehört allein zu dieser Datei.
+      if (item.state != DownloadState.done || deleteFile) {
+        final thumb = item.thumbPath;
+        for (final type in _imageTypes) {
+          if (thumb != null) await storage.delete('$thumb.$type');
+        }
+      }
+      if (deleteFile && item.state == DownloadState.done) {
+        await storage.delete(item.path);
+      }
+      if (item.state != DownloadState.done || deleteFile) {
+        await _tidy(item);
+      }
+    } on FileSystemException {
+      // Nicht erreichbar: Der Eintrag ist trotzdem weg.
+    }
+  }
+
+  /// Nimmt alles eines gelöschten Profils heraus, was nicht fertig ist.
+  Future<void> dropProfile(int profile) async {
+    final open = [
+      for (final i in _items)
+        if (i.profile == profile && i.state != DownloadState.done) i.key,
+    ];
+    // Erst anhalten, sonst begänne beim Entfernen schon der nächste davon.
+    for (final key in open) {
+      _forgetRetry(key);
+      _update(key, (i) => i.copyWith(state: DownloadState.paused));
+    }
+    for (final key in open) {
+      await remove(key);
+    }
+  }
+
+  /// Gleicht die fertigen Einträge mit dem ab, was in [folders] liegt: Neues
+  /// kommt dazu, Verschwundenes geht.
+  Future<void> syncFolders(
+    List<String> folders,
+    List<DownloadItem> found, {
+    required Set<String> known,
+  }) async {
+    String norm(String path) => path.toLowerCase();
+    final there = {for (final item in found) norm(item.path)};
+    final list = [
+      for (final item in _items)
+        if (item.state != DownloadState.done ||
+            // Erst während des Lesens fertig geworden.
+            !known.contains(item.key) ||
+            there.contains(norm(item.path)) ||
+            !folders.any((f) => norm(item.path).startsWith('${norm(f)}\\')))
+          item,
+    ];
+    final keys = {for (final item in list) item.key};
+    final paths = {for (final item in list) norm(item.path)};
+    for (final item in found) {
+      if (paths.contains(norm(item.path)) || !keys.add(item.key)) continue;
+      list.add(item);
+    }
+    _items = list;
+    _changed();
+    await _save();
+  }
+
+  Future<void> clearDone() async {
+    _items = [
+      for (final i in _items)
+        if (i.state != DownloadState.done) i,
+    ];
+    _changed();
+    await _save();
+  }
+
+  /// Räumt Vorschaubild und leer gewordene Ordner weg. Das Serienbild bleibt,
+  /// solange der Ordner der Serie noch anderes enthält.
+  Future<void> _tidy(DownloadItem item) async {
+    final path = contextOf(item.path);
+    var folder = path.dirname(item.path);
+    final levels = item.isEpisode ? 2 : 1;
+    for (var level = 0; level < levels; level++) {
+      final rest = await storage.list(folder);
+      if (rest == null) return;
+      final image = item.posterPath;
+      final onlyImage =
+          image != null &&
+          rest.every(
+            (e) =>
+                !e.isDirectory &&
+                path.equals(
+                  path.withoutExtension(path.join(folder, e.name)),
+                  image,
+                ),
+          );
+      if (rest.isNotEmpty && !onlyImage) return;
+      for (final entry in rest) {
+        await storage.delete(path.join(folder, entry.name));
+      }
+      await storage.deleteDirectory(folder);
+      folder = path.dirname(folder);
+    }
+  }
+
+  void _next() {
+    if (_active != null || _disposed) return;
+    final item = _items
+        .where((i) => i.state == DownloadState.waiting)
+        .firstOrNull;
+    if (item == null) {
+      // Aus dem Hintergrund ließe er sich später nicht neu starten.
+      onBusy?.call(_timers.isNotEmpty);
+      return;
+    }
+    _active = item.key;
+    _speed = null;
+    onBusy?.call(true);
+    final cancel = _cancel = CancelToken();
+    _run = _download(item, cancel).whenComplete(() {
+      _active = null;
+      _next();
+    });
+  }
+
+  Future<void> _download(DownloadItem item, CancelToken cancel) async {
+    final key = item.key;
+    FileWriter? file;
+    var received = 0;
+    // Empfangen, aber noch nicht geschrieben.
+    final buffer = BytesBuilder(copy: false);
+    // Liste aus einer früheren Sitzung: die fehlenden Bilder zuerst.
+    for (final waiting in _items) {
+      if (waiting.state == DownloadState.waiting) _queuePictures(waiting.key);
+    }
+    await _waitPictures();
+    if (cancel.isCancelled) return;
+    _update(key, (i) => i.copyWith(state: DownloadState.running));
+    try {
+      await prepare?.call(item.path);
+      await storage.createDirectory(contextOf(item.path).dirname(item.path));
+      final partial = await storage.length(item.partPath);
+
+      // Schon vorhanden, etwa aus einer früheren Liste.
+      if (partial == null) {
+        final size = await storage.length(item.path);
+        if (size != null && size > 0) {
+          _finish(key, size);
+          return;
+        }
+      }
+      if (cancel.isCancelled) return;
+
+      var offset = partial ?? 0;
+      final response = await _dio.getUri<ResponseBody>(
+        resolveUri(item),
+        cancelToken: cancel,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {if (offset > 0) 'Range': 'bytes=$offset-'},
+          validateStatus: (s) => s == 200 || s == 206 || s == 416,
+        ),
+      );
+      final range = response.headers.value('content-range') ?? '';
+      final rangeTotal = int.tryParse(
+        range.substring(range.lastIndexOf('/') + 1),
+      );
+      if (response.statusCode == 416) {
+        await response.data!.stream.listen(null).cancel();
+        if (offset > 0 && rangeTotal == offset) {
+          await storage.rename(item.partPath, item.path);
+          _finish(key, offset);
+          return;
+        }
+        // Die Teildatei passt nicht mehr zum Angebot: von vorn.
+        await storage.delete(item.partPath);
+        throw const _Failure('Die angefangene Datei passte nicht mehr.');
+      }
+      final type = response.headers.value(Headers.contentTypeHeader) ?? '';
+      if (type.contains('text/html') || type.contains('json')) {
+        await response.data!.stream.listen(null).cancel();
+        throw const _Failure(
+          'Der Anbieter schickt statt des Videos eine Meldung. Oft ist schon '
+          'ein anderer Stream auf diesem Konto aktiv.',
+        );
+      }
+      // Antwortet der Server mit allem, beginnt die Datei von vorn.
+      final resumed = response.statusCode == 206;
+      if (resumed && !range.startsWith('bytes $offset-')) {
+        await response.data!.stream.listen(null).cancel();
+        await storage.delete(item.partPath);
+        throw const _Failure('Der Anbieter setzt an falscher Stelle fort.');
+      }
+      if (!resumed) offset = 0;
+      final length = int.tryParse(
+        response.headers.value(Headers.contentLengthHeader) ?? '',
+      );
+      final total =
+          (resumed ? rangeTotal : null) ??
+          (length == null ? 0 : length + offset);
+
+      file = await storage.openWrite(item.partPath, append: resumed);
+      received = offset;
+      _update(key, (i) => i.copyWith(total: total, received: received));
+      // Das Warten auf den Schreibvorgang bremst auch den Empfang, so sammelt
+      // sich bei einem langsamen NAS nichts im Speicher an.
+      await for (final chunk in response.data!.stream) {
+        if (cancel.isCancelled) break;
+        buffer.add(chunk);
+        received += chunk.length;
+        if (buffer.length >= _block) await file.write(buffer.takeBytes());
+        _progress(key, received);
+      }
+      if (buffer.isNotEmpty) await file.write(buffer.takeBytes());
+      await file.close();
+      file = null;
+      if (cancel.isCancelled) return;
+      if (received == 0 || (total > 0 && received < total)) {
+        throw const _Failure('Die Verbindung brach vorzeitig ab.');
+      }
+      await storage.rename(item.partPath, item.path);
+      _finish(key, received);
+    } on Object catch (error) {
+      // Anhalten und Entfernen setzen den Zustand selbst.
+      if (!cancel.isCancelled) _fail(key, _describe(error), received);
+    } finally {
+      try {
+        // Auch nach einem Abbruch behalten, was schon da ist.
+        if (buffer.isNotEmpty) await file?.write(buffer.takeBytes());
+        await file?.close();
+      } on FileSystemException {
+        // Die Verbindung zum NAS ist weg.
+      }
+      if (find(key) != null && received > 0) {
+        _update(
+          key,
+          (i) => i.state == DownloadState.done
+              ? i
+              : i.copyWith(received: received),
+        );
+      }
+      await _save();
+    }
+  }
+
+  void _finish(String key, int size) {
+    _retries.remove(key);
+    _failedAt.remove(key);
+    _update(
+      key,
+      (i) => i.copyWith(state: DownloadState.done, received: size, total: size),
+    );
+  }
+
+  /// Fehlertexte ohne Adresse, in ihr steht das Passwort.
+  static String _describe(Object error) => switch (error) {
+    _Failure(:final message) => message,
+    NasException(:final message) => 'NAS: $message',
+    FileSystemException(:final osError) =>
+      'Speichern nicht möglich: ${osError?.message.trim() ?? 'Ordner nicht '
+              'erreichbar'}',
+    DioException(response: Response(:final statusCode?)) =>
+      switch (statusCode) {
+        401 || 403 || 456 || 458 || 509 =>
+          'Der Anbieter lehnt ab ($statusCode). Vielleicht läuft schon ein '
+              'anderer Stream auf diesem Konto.',
+        404 => 'Beim Anbieter nicht gefunden (404).',
+        _ => 'Der Anbieter meldet einen Fehler ($statusCode).',
+      },
+    DioException() => 'Keine Verbindung zum Anbieter.',
+    _ => 'Unerwarteter Fehler.',
+  };
+
+  void _fail(String key, String message, int received) {
+    final item = find(key);
+    if (item == null) return;
+    _update(
+      key,
+      (i) => i.copyWith(state: DownloadState.failed, error: message),
+    );
+    // Ging es seit dem letzten Fehler voran, zählen die Versuche von vorn.
+    if (received > (_failedAt[key] ?? 0)) _retries.remove(key);
+    _failedAt[key] = received;
+    _retryLater(key);
+  }
+
+  void _retryLater(String key) {
+    final tries = _retries[key] ?? 0;
+    if (tries >= maxRetries || _disposed) return;
+    _retries[key] = tries + 1;
+    _timers[key]?.cancel();
+    _timers[key] = Timer(
+      retryDelay * _waits[tries.clamp(0, _waits.length - 1)],
+      () {
+        _timers.remove(key);
+        if (_disposed || find(key)?.state != DownloadState.failed) return;
+        _update(key, (i) => i.copyWith(state: DownloadState.waiting));
+        _next();
+      },
+    );
+  }
+
+  void _forgetRetry(String key) {
+    _retries.remove(key);
+    _timers.remove(key)?.cancel();
+  }
+
+  DateTime _shown = DateTime(0);
+
+  void _progress(String key, int received) {
+    final now = DateTime.now();
+    final last = _speed;
+    if (last == null) {
+      _speed = (time: now, bytes: received, speed: 0);
+    } else {
+      final ms = now.difference(last.time).inMilliseconds;
+      if (ms >= 700) {
+        final current = (received - last.bytes) * 1000 / ms;
+        // Geglättet, sonst springt die Anzeige.
+        final speed = last.speed == 0
+            ? current
+            : last.speed * 0.6 + current * 0.4;
+        _speed = (time: now, bytes: received, speed: speed);
+      }
+    }
+    if (now.difference(_shown).inMilliseconds >= 300) {
+      _shown = now;
+      _update(
+        key,
+        (i) => i.state == DownloadState.running
+            ? i.copyWith(received: received)
+            : i,
+      );
+    }
+  }
+
+  /// Die Bilder sind nur eine Zugabe, Fehler stören den Download nicht.
+  Future<void> _saveImages(DownloadItem item) async {
+    try {
+      await prepare?.call(item.path);
+    } on Object {
+      // NAS nicht erreichbar: Das meldet gleich der Download selbst.
+      return;
+    }
+    await _saveImage(item.poster, item.posterPath);
+    await _saveImage(item.thumb, item.thumbPath);
+  }
+
+  Future<void> _saveImage(String? url, String? stem) async {
+    if (url == null || stem == null || !url.startsWith('http')) return;
+    try {
+      for (final type in _imageTypes) {
+        if (await storage.length('$stem.$type') != null) return;
+      }
+      final path = url.toLowerCase().split('?').first;
+      final type =
+          _imageTypes.where((t) => path.endsWith('.$t')).firstOrNull ?? 'jpg';
+      final response = await _dio.get<List<int>>(
+        url,
+        cancelToken: _stopPictures,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 15),
+        ),
+      );
+      final bytes = response.data;
+      if (bytes == null || bytes.isEmpty) return;
+      await storage.createDirectory(contextOf(stem).dirname(stem));
+      final file = await storage.openWrite('$stem.$type', append: false);
+      try {
+        await file.write(Uint8List.fromList(bytes));
+      } finally {
+        await file.close();
+      }
+    } on Object {
+      // Dann fehlt dieses Bild.
+    }
+  }
+
+  void _update(String key, DownloadItem Function(DownloadItem) change) {
+    _items = [for (final i in _items) i.key == key ? change(i) : i];
+    _changed();
+  }
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Nacheinander und über eine Zwischendatei, damit ein Absturz die Liste
+  /// nicht halb zurücklässt.
+  Future<void> _save() {
+    return _saving = _saving.then((_) async {
+      try {
+        await stateFile.parent.create(recursive: true);
+        final temp = File('${stateFile.path}.tmp');
+        await temp.writeAsString(
+          jsonEncode([for (final i in _items) i.toJson()]),
+          flush: true,
+        );
+        await temp.rename(stateFile.path);
+      } on FileSystemException {
+        // Beim nächsten Mal.
+      }
+    });
+  }
+
+  /// Bricht ab und wartet, bis alles geschrieben ist.
+  Future<void> close() async {
+    _disposed = true;
+    _cancel?.cancel();
+    _stopPictures.cancel();
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    await _run;
+    await _pictures;
+    await _saving;
+    super.dispose();
+  }
+}
+
+class _Failure implements Exception {
+  const _Failure(this.message);
+
+  final String message;
+}

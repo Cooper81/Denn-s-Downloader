@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Denn's Downloader – Filme und Serien speichern</title>
+<meta name="description" content="Denn's Downloader speichert Filme und Serien aus deinem Xtream-Zugang auf PC, Handy oder NAS. Für Windows und Android.">
+<link rel="icon" href="logo.png" type="image/png">
+<style>
+  :root{--bg:#05060d;--glass:rgba(24,26,43,.7);--line:rgba(255,255,255,.12);--text:#f5f6fd;--muted:#a3a7cb;--cyan:#22d3ee;--violet:#8b5cf6;--pink:#ec4899}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:radial-gradient(ellipse at 0% 100%,#0b2e36 0,transparent 55%),radial-gradient(ellipse at 100% 0%,#261b4b 0,transparent 55%),var(--bg);background-attachment:fixed;color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--cyan)}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+  header{display:flex;align-items:center;gap:12px;padding:20px 0}
+  header img{width:56px;height:56px}
+  .brand{font-weight:900;letter-spacing:.09em;text-transform:uppercase}
+  .brand span{font-weight:300;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;margin-left:.3em}
+  nav{margin-left:auto;display:flex;gap:18px;font-size:15px}
+  nav a{color:var(--muted);text-decoration:none}
+  nav a:hover{color:var(--text)}
+  .hero{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;padding:56px 0 40px}
+  .hero img{width:min(100%,400px);justify-self:center;filter:drop-shadow(0 0 24px rgba(139,92,246,.35))}
+  h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:0 0 16px}
+  .grad{background:linear-gradient(90deg,var(--cyan),var(--violet),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:var(--muted);font-size:18px;margin:0 0 24px}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--cyan);margin-bottom:18px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 26px;border-radius:999px;font-weight:700;text-decoration:none;color:#fff;background:linear-gradient(90deg,#0e9db5,#7c4deb,#d6337f)}
+  .btn.ghost{background:var(--glass);border:1px solid var(--line)}
+  .btns{display:flex;flex-wrap:wrap;gap:12px}
+  section{padding:40px 0}
+  h2{font-size:28px;margin:0 0 8px;display:flex;align-items:center;gap:12px}
+  .sub{color:var(--muted);margin:0 0 24px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .card{background:var(--glass);border:1px solid var(--line);border-radius:20px;padding:20px}
+  .card h3{margin:0 0 8px;font-size:18px;display:flex;align-items:center;gap:10px}
+  .card h3 .ic{width:30px;height:30px}
+  h2 .ic{width:36px;height:36px}
+  .card p{margin:0;color:var(--muted);font-size:15px}
+  .dl{display:flex;flex-direction:column;gap:10px}
+  .best{background:var(--glass);border:1px solid var(--violet);border-radius:20px;padding:22px;margin-bottom:22px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;box-shadow:0 0 40px rgba(139,92,246,.2)}
+  .best small{color:var(--muted)}
+  .dl a{display:flex;justify-content:space-between;gap:12px;align-items:center;text-decoration:none;color:var(--text);background:rgba(8,9,20,.6);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+  .dl a:hover{border-color:var(--cyan)}
+  .dl small{color:var(--muted)}
+  ol{padding-left:20px;color:var(--muted)} ol li{margin:6px 0} ol b{color:var(--text)}
+  code{background:rgba(255,255,255,.08);border-radius:6px;padding:1px 6px;font-size:14px}
+  footer{border-top:1px solid var(--line);margin-top:40px;padding:24px 0 40px;color:var(--muted);font-size:14px}
+  .shots{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}
+  .shots figure{margin:0;flex:0 1 calc((100% - 32px)/3);min-width:280px}
+  .shots a{display:block;border:1px solid var(--line);border-radius:16px;overflow:hidden;line-height:0}
+  .shots a:hover{border-color:var(--cyan)}
+  .shots img{width:100%;height:auto}
+  .shots figcaption{color:var(--muted);font-size:14px;margin-top:8px;text-align:center}
+  @media(max-width:760px){.hero{grid-template-columns:1fr;text-align:center;padding-top:24px}.hero img{order:-1;width:240px}.btns{justify-content:center}nav{display:none}}
+  .shots.phone figure{flex:0 1 200px;min-width:160px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="logo.png" alt="">
+    <div class="brand">Denn's<span>Downloader</span></div>
+    <nav><a href="#bilder">Bilder</a><a href="#funktionen">Funktionen</a><a href="#download">Download</a><a href="#android">Android</a><a href="https://github.com/Cooper81/Denn-s-Downloader">GitHub</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <div class="pill">FILME · SERIEN · NAS</div>
+      <h1>Filme und Serien <span class="grad">speichern, wo du willst</span>.</h1>
+      <p class="lead">Zugangsdaten deines Anbieters eingeben, Titel aussuchen, laden: auf den PC, aufs Handy oder direkt aufs NAS. Kein TV, kein Player, nur Downloads.</p>
+      <p class="lead"><strong>Keine Werbung. Kein Konto erforderlich.</strong> Du brauchst nur den Xtream-Zugang deines Anbieters.</p>
+      <div class="btns">
+        <a class="btn" id="heroBtn" href="#download">Herunterladen</a>
+        <a class="btn ghost" href="https://github.com/Cooper81/Denn-s-Downloader">Quellcode</a>
+      </div>
+    </div>
+    <img src="logo.png" alt="Logo von Denn's Downloader">
+  </div>
+
+  <section id="bilder">
+    <h2><img class="ic" src="icons/bilder.png" alt="">So sieht es aus</h2>
+    <p class="sub">Bilder mit erfundenen Beispieldaten, aufgenommen am Computer.</p>
+    <div class="shots">
+      <figure><a href="screenshots/pc-filme.png"><img src="screenshots/pc-filme.png" alt="Filme" loading="lazy"></a><figcaption>Filme</figcaption></figure>
+      <figure><a href="screenshots/pc-serie.png"><img src="screenshots/pc-serie.png" alt="Serie mit Staffeln, Folgen und Größen" loading="lazy"></a><figcaption>Serie mit Staffeln, Folgen und Größen</figcaption></figure>
+      <figure><a href="screenshots/pc-laufend.png"><img src="screenshots/pc-laufend.png" alt="Laufende Downloads" loading="lazy"></a><figcaption>Laufende Downloads</figcaption></figure>
+      <figure><a href="screenshots/pc-fertig.png"><img src="screenshots/pc-fertig.png" alt="Fertige Downloads" loading="lazy"></a><figcaption>Fertige Downloads</figcaption></figure>
+    </div>
+    <div class="shots phone" style="margin-top:16px">
+      <figure><a href="screenshots/handy-filme.png"><img src="screenshots/handy-filme.png" alt="Am Handy" loading="lazy"></a><figcaption>Am Handy</figcaption></figure>
+      <figure><a href="screenshots/handy-serie.png"><img src="screenshots/handy-serie.png" alt="Serie" loading="lazy"></a><figcaption>Serie</figcaption></figure>
+      <figure><a href="screenshots/handy-laufend.png"><img src="screenshots/handy-laufend.png" alt="Downloads" loading="lazy"></a><figcaption>Downloads</figcaption></figure>
+      <figure><a href="screenshots/handy-fertig.png"><img src="screenshots/handy-fertig.png" alt="Fertig" loading="lazy"></a><figcaption>Fertig</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="funktionen">
+    <h2><img class="ic" src="icons/funktionen.png" alt="">Funktionen</h2>
+    <p class="sub">Laden und sortiert ablegen, ohne Ballast.</p>
+    <div class="grid">
+      <div class="card"><h3><img class="ic" src="icons/filme.png" alt="">Filme und Serien</h3><p>Kategorien und Suche wie gewohnt. Einzelne Folgen, ganze Staffeln oder die komplette Serie laden.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/downloads.png" alt="">Downloads</h3><p>Nacheinander, damit eine Verbindung reicht. Setzt nach Abbruch und Neustart an der Stelle fort.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/leicht.png" alt="">Größe vorab</h3><p>Die Größe steht am Film und an jeder Folge, bei Staffeln als Schätzung.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/videos.png" alt="">Cover und Ordner</h3><p>Cover und Serienbilder kommen zuerst. Fertiges erscheint als Cover, Serien als Ordner mit Staffeln.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/nas.png" alt="">NAS</h3><p>Direkt aufs NAS speichern (SMB). Die App zeigt auch, was deine anderen Geräte dort abgelegt haben.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/profile.png" alt="">Mehrere Profile</h3><p>Beliebig viele Zugänge. Passwörter liegen verschlüsselt auf dem Gerät.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/neu.png" alt="">Updates</h3><p>Die App meldet neue Versionen und installiert sie selbst.</p></div>
+      <div class="card"><h3><img class="ic" src="icons/ueberall.png" alt="">Windows und Android</h3><p>Am PC und am Handy, hochkant wie quer.</p></div>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2><img class="ic" src="icons/download.png" alt="">Download</h2>
+    <p class="sub" id="ver">Aktuelle Version von GitHub.</p>
+    <div class="best" id="best" hidden>
+      <small id="bestLabel"></small>
+      <a class="btn" id="bestLink" href="https://github.com/Cooper81/Denn-s-Downloader/releases/latest"></a>
+      <small id="bestAlt"></small>
+    </div>
+    <p class="sub" id="othersTitle" hidden>Weitere Downloads</p>
+    <div class="dl" id="links">
+      <a data-key="arm64-v8a.apk" href="https://github.com/Cooper81/Denn-s-Downloader/releases/latest"><span>Android (64 Bit)<br><small>Aktuelle Handys und Tablets</small></span><span>APK</span></a>
+      <a data-key="armeabi-v7a.apk" href="https://github.com/Cooper81/Denn-s-Downloader/releases/latest"><span>Android (32 Bit)<br><small>Ältere Geräte</small></span><span>APK</span></a>
+      <a data-key="windows-x64-setup.exe" href="https://github.com/Cooper81/Denn-s-Downloader/releases/latest"><span>Windows<br><small>Installationsprogramm, mit Auto-Update</small></span><span>EXE</span></a>
+      <a data-key="windows-x64.zip" href="https://github.com/Cooper81/Denn-s-Downloader/releases/latest"><span>Windows portabel<br><small>Entpacken und starten</small></span><span>ZIP</span></a>
+    </div>
+    <p class="sub" style="margin-top:14px">Prüfsummen stehen in <code>SHA256SUMS.txt</code> im Release.</p>
+  </section>
+
+  <section id="android">
+    <h2><img class="ic" src="icons/handy.png" alt="">Auf Android installieren</h2>
+    <p class="sub">Die App kommt nicht aus dem Play Store, du installierst die APK selbst.</p>
+    <ol>
+      <li>Diese Seite am Handy öffnen und die <b>64-Bit-APK</b> herunterladen.</li>
+      <li>Die Datei antippen und die Installation aus dieser Quelle erlauben.</li>
+      <li>Installieren, öffnen, Zugangsdaten deines Anbieters eingeben. Fertig.</li>
+    </ol>
+  </section>
+
+  <section id="hinweis">
+    <h2><img class="ic" src="icons/hinweis.png" alt="">Gut zu wissen</h2>
+    <p class="sub">Denn's Downloader enthält keine Filme, Serien oder Zugänge. Du brauchst einen eigenen Xtream-Codes-Zugang eines Anbieters, zu dessen Nutzung du berechtigt bist, und speicherst nur, was du speichern darfst. Es gibt weder Werbung noch Tracking: Die App spricht nur mit deinem Anbieter und deinem NAS und fragt bei GitHub nach neuen Versionen.</p>
+  </section>
+
+  <footer>
+    © 2026 Cooper81 · <a href="https://github.com/Cooper81/Denn-s-Downloader">Quellcode auf GitHub</a> · <a href="https://github.com/Cooper81/Denn-s-Downloader/issues">Fehler melden</a>
+  </footer>
+</div>
+<script>
+  // Erkennt das Gerät und stellt die passende Datei nach oben.
+  var ua = navigator.userAgent || '';
+  var device = (function () {
+    if (/Android/.test(ua)) return {key: 'arm64-v8a.apk', name: 'Android', alt: 'armeabi-v7a.apk'};
+    if (/Windows/.test(ua)) return {key: 'windows-x64-setup.exe', name: 'Windows', alt: 'windows-x64.zip'};
+    return null;
+  })();
+  var labels = {};
+  document.querySelectorAll('#links a').forEach(function (a) { labels[a.dataset.key] = a; });
+
+  function showBest() {
+    var best = document.getElementById('best');
+    if (!device) {
+      var note = document.getElementById('bestLabel');
+      note.textContent = 'Für dein Gerät gibt es noch keine App. Verfügbar sind Android und Windows.';
+      document.getElementById('bestLink').hidden = true;
+      best.hidden = false;
+      return;
+    }
+    var main = labels[device.key];
+    var link = document.getElementById('bestLink');
+    link.href = main.href;
+    link.textContent = 'Für ' + device.name + ' herunterladen';
+    document.getElementById('bestLabel').textContent = 'Das passt zu deinem Gerät:';
+    var hero = document.getElementById('heroBtn');
+    hero.textContent = 'Für ' + device.name + ' herunterladen';
+    hero.href = '#download';
+    if (device.alt) {
+      var alt = labels[device.alt];
+      document.getElementById('bestAlt').innerHTML = 'Falls es nicht läuft: <a href="' + alt.href + '">' + alt.firstElementChild.firstChild.textContent + '</a>';
+    }
+    main.hidden = true;
+    document.getElementById('othersTitle').hidden = false;
+    best.hidden = false;
+  }
+
+  function fillLinks(rel) {
+    document.getElementById('ver').textContent = 'Aktuelle Version: ' + rel.tag_name;
+    document.querySelectorAll('#links a').forEach(function (a) {
+      var hit = rel.assets.find(function (x) { return x.name.endsWith(a.dataset.key); });
+      if (hit) a.href = hit.browser_download_url;
+    });
+  }
+
+  fetch('https://api.github.com/repos/Cooper81/Denn-s-Downloader/releases/latest')
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) { if (rel && rel.assets) fillLinks(rel); })
+    .catch(function () {})
+    .then(showBest);
+</script>
+</body>
+</html>

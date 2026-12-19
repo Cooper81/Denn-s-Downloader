@@ -1,0 +1,11 @@
+# Änderungen
+
+Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
+
+## 1.7.0
+
+- Erste öffentliche Version für Windows und Android
+- Filme, Folgen, Staffeln und ganze Serien laden, mit Größenangabe
+- Speichern auf dem Gerät oder auf einem NAS, mehrere Profile
+- Fertiges als Cover und Serienordner, auch von anderen Geräten auf dem NAS
+- Die App aktualisiert sich selbst
