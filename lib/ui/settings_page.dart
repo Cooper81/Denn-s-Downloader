@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../app_model.dart';
 import '../nas/nas.dart';
+import '../storage/device_folder.dart';
 import '../storage/storage.dart';
 import '../update/update_dialog.dart';
 import '../update/update_service.dart';
@@ -305,8 +306,15 @@ class _FolderFieldState extends State<_FolderField> {
           children: [
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, -1),
-              child: Text(Platform.isAndroid ? 'Auf dem Handy' : 'Auf dem PC'),
+              child: Text(
+                Platform.isAndroid ? 'Ordner auf dem Handy …' : 'Auf dem PC',
+              ),
             ),
+            if (Platform.isAndroid)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, -2),
+                child: const Text('Standardordner'),
+              ),
             for (final s in servers)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, s.id),
@@ -316,6 +324,12 @@ class _FolderFieldState extends State<_FolderField> {
         ),
       );
       if (choice == null || !mounted) return;
+      if (choice == -2) {
+        await _apply(
+          p.join(widget.model.defaultRoot, widget.series ? 'Serien' : 'Filme'),
+        );
+        return;
+      }
       server = servers.where((s) => s.id == choice).firstOrNull;
     }
     if (server != null) {
@@ -328,12 +342,21 @@ class _FolderFieldState extends State<_FolderField> {
       if (path != null && mounted) await _apply(path);
       return;
     }
-    // Android gibt gewählte Ordner nicht als Pfad heraus: fester Vorschlag,
-    // ein anderer lässt sich ins Feld tippen.
+    // Android: Der Dialog des Geräts fragt, ob die App in den angetippten
+    // Ordner schreiben darf.
     if (Platform.isAndroid) {
-      await _apply(
-        p.join(widget.model.defaultRoot, widget.series ? 'Serien' : 'Filme'),
-      );
+      final messenger = ScaffoldMessenger.of(context);
+      final tree = await pickDeviceFolder();
+      if (tree == null || !mounted) return;
+      final path = folderFromPicker(Uri.parse(tree));
+      if (path == null) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Dieser Ordner ist nicht nutzbar.')),
+        );
+        return;
+      }
+      await widget.model.addDeviceFolder(path, tree);
+      if (mounted) await _apply(path);
       return;
     }
     final uri = await FilePicker.pickDirectory(dialogTitle: title);

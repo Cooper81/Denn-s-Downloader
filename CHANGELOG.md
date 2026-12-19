@@ -2,6 +2,11 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.9.0
+
+- Android: Downloads laufen bei ausgeschaltetem Bildschirm ohne Zeitgrenze bis zum Ende
+- Android: Ordner auf dem Handy oder der SD-Karte in der Ordnerauswahl des Geräts wählen
+
 ## 1.8.1
 
 - Android: App-Symbol wieder mit dunklem Hintergrund

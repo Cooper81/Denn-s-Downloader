@@ -73,6 +73,8 @@ neuen Versionen.
 
 - Ist das NAS nicht erreichbar, landet ein neuer Download auf dem Gerät: im selbst gewählten Ordner, sonst im Standardordner.
 - Standardordner: unter Windows `Downloads\Denns Downloader`, unter Android `Download/Denns Downloader`.
+- Unter Android wählst du Ordner auf dem Handy oder der SD-Karte in der Ordnerauswahl des Geräts; die App darf dann
+  nur in diesen Ordner schreiben.
 - Unter Android läuft das Laden bei ausgeschaltetem Bildschirm weiter; wischst du die App weg, setzt es beim nächsten Start fort.
 
 ## <img src="docs/icons/entwickler.png" width="28" height="28" align="top" alt=""> Für Entwickler

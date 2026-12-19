@@ -21,8 +21,8 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = notification()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(1, notification)
         }
@@ -63,9 +63,6 @@ class DownloadService : Service() {
             .setOngoing(true)
             .build()
     }
-
-    /** Ab Android 15 endet diese Art Dienst nach sechs Stunden am Tag. */
-    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
 

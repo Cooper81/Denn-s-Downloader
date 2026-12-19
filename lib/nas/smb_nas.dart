@@ -2,15 +2,24 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../storage/device_folder.dart';
 import '../storage/storage.dart';
 import 'nas.dart';
 import 'nas_client.dart';
 import 'smb_nas_client.dart';
 
-/// NAS unter Android: Es gibt keine Netzwerkpfade im Dateisystem, deshalb
-/// spricht die App SMB selbst. Lokale Pfade gehen an [FileStorage].
+/// Speicher unter Android: Netzwerkpfade gehen über SMB, selbst gewählte
+/// Ordner über die Erlaubnis von Android, der Rest an [FileStorage].
 class SmbNas implements NasAccess, Storage {
-  SmbNas({this.open = SmbNasClient.open});
+  SmbNas({
+    this.open = SmbNasClient.open,
+    this.openTree = DeviceFolderClient.new,
+  });
+
+  final NasClient Function(String tree) openTree;
+
+  /// Gewählte Ordner: ihr Pfad und die Erlaubnis von Android dazu.
+  var trees = <String, String>{};
 
   /// Baut eine Verbindung auf, in Tests ohne echtes NAS.
   final Future<NasClient> Function({
@@ -72,11 +81,41 @@ class SmbNas implements NasAccess, Storage {
     return (parts.first.toLowerCase(), '/${parts.skip(1).join('/')}');
   }
 
-  /// Führt [run] auf dem Server aus. Nach einem Fehler wird neu verbunden.
+  /// Der gewählte Ordner, in dem [path] liegt, und der Pfad darin.
+  (String tree, String inner)? _inTree(String path) {
+    if (isNetworkPath(path)) return null;
+    final wanted = path.replaceAll(r'\', '/');
+    String? best;
+    for (final root in trees.keys) {
+      if ((wanted == root || wanted.startsWith('$root/')) &&
+          root.length > (best?.length ?? 0)) {
+        best = root;
+      }
+    }
+    if (best == null) return null;
+    final rest = wanted.substring(best.length);
+    return (trees[best]!, rest.isEmpty ? '/' : rest);
+  }
+
+  bool _isRemote(String path) => isNetworkPath(path) || _inTree(path) != null;
+
+  /// Führt [run] dort aus, wo [path] liegt. Nach einem Fehler beim NAS wird neu
+  /// verbunden.
   Future<T> _on<T>(
     String path,
     Future<T> Function(NasClient client, String path) run,
   ) async {
+    final tree = _inTree(path);
+    if (tree != null) {
+      try {
+        return await run(openTree(tree.$1), tree.$2);
+      } on Object {
+        throw FileSystemException(
+          'Der Ordner ist nicht zugänglich. Wähle ihn neu.',
+          path,
+        );
+      }
+    }
     final (host, inner) = split(path);
     try {
       return await run(await _client(host), inner);
@@ -86,19 +125,22 @@ class SmbNas implements NasAccess, Storage {
     }
   }
 
+  /// Der Pfad innerhalb dessen, was [_on] an die Verbindung gibt.
+  String _inner(String path) => _inTree(path)?.$2 ?? split(path).$2;
+
   @override
-  Future<void> createDirectory(String path) => isNetworkPath(path)
+  Future<void> createDirectory(String path) => _isRemote(path)
       ? _on(path, (c, s) => c.makeDirectories(s))
       : _local.createDirectory(path);
 
   @override
-  Future<int?> length(String path) => isNetworkPath(path)
+  Future<int?> length(String path) => _isRemote(path)
       ? _on(path, (c, s) => c.sizeOrNull(s))
       : _local.length(path);
 
   @override
   Future<FileWriter> openWrite(String path, {required bool append}) async {
-    if (!isNetworkPath(path)) return _local.openWrite(path, append: append);
+    if (!_isRemote(path)) return _local.openWrite(path, append: append);
     return _on(path, (c, s) async {
       final offset = append ? await c.sizeOrNull(s) ?? 0 : 0;
       return _SmbFile(await c.openWrite(s, truncate: !append), offset, path);
@@ -106,19 +148,18 @@ class SmbNas implements NasAccess, Storage {
   }
 
   @override
-  Future<void> rename(String from, String to) => isNetworkPath(from)
-      ? _on(from, (c, s) => c.rename(s, split(to).$2))
+  Future<void> rename(String from, String to) => _isRemote(from)
+      ? _on(from, (c, s) => c.rename(s, _inner(to)))
       : _local.rename(from, to);
 
   @override
-  Future<void> delete(String path) => isNetworkPath(path)
-      ? _on(path, (c, s) => c.delete(s))
-      : _local.delete(path);
+  Future<void> delete(String path) =>
+      _isRemote(path) ? _on(path, (c, s) => c.delete(s)) : _local.delete(path);
 
   @override
   Future<List<({String name, bool isDirectory, int size})>?> list(
     String path,
-  ) => isNetworkPath(path)
+  ) => _isRemote(path)
       ? _on(
           path,
           (c, s) async => [
@@ -129,7 +170,7 @@ class SmbNas implements NasAccess, Storage {
       : _local.list(path);
 
   @override
-  Future<Uint8List?> read(String path) => isNetworkPath(path)
+  Future<Uint8List?> read(String path) => _isRemote(path)
       ? _on(path, (c, s) async {
           final size = await c.sizeOrNull(s);
           if (size == null) return null;
@@ -140,8 +181,8 @@ class SmbNas implements NasAccess, Storage {
       : _local.read(path);
 
   @override
-  Future<void> deleteDirectory(String path) => isNetworkPath(path)
-      // Löscht auch auf dem NAS nur, wenn wirklich leer.
+  Future<void> deleteDirectory(String path) => _isRemote(path)
+      // Löscht auch dort nur, wenn wirklich leer.
       ? _on(path, (c, s) => c.deleteEmptyFolder(s))
       : _local.deleteDirectory(path);
 }

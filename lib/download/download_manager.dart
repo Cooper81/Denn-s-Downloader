@@ -57,7 +57,8 @@ class DownloadManager extends ChangeNotifier {
   final _reached = <String, ({DateTime time, bool ok})>{};
   final Dio _dio;
 
-  static const maxRetries = 30;
+  /// Alle zehn Minuten reicht das für gut einen Tag ohne Fortschritt.
+  static const maxRetries = 150;
   static const _waits = [1, 1, 2, 5, 10];
   static const _block = 1 << 20;
   static const _imageTypes = ['jpg', 'jpeg', 'png', 'webp'];

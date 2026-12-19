@@ -135,6 +135,9 @@ class AppModel extends ChangeNotifier {
   /// Der zuletzt selbst gewählte Ordner auf dem Gerät.
   String? _localMovieFolder;
   String? _localSeriesFolder;
+
+  /// Unter Android gewählte Ordner: Pfad und Erlaubnis.
+  final _trees = <String, String>{};
   Future<Catalog<XtreamMovie>>? _movies;
   Future<Catalog<XtreamSeries>>? _series;
 
@@ -162,6 +165,17 @@ class AppModel extends ChangeNotifier {
 
   File get _settings => File(p.join(dataDirectory.path, 'settings.json'));
 
+  void _useTrees() {
+    if (nas case final SmbNas android) android.trees = _trees;
+  }
+
+  /// Merkt sich die Erlaubnis [tree] für den gewählten Ordner [path].
+  Future<void> addDeviceFolder(String path, String tree) async {
+    _trees[path] = tree;
+    _useTrees();
+    await _save();
+  }
+
   static String? _ownLocal(String? folder) =>
       folder == null || isNetworkPath(folder) ? null : folder;
 
@@ -175,6 +189,9 @@ class AppModel extends ChangeNotifier {
             json['localMovieFolder'] as String? ?? _ownLocal(_movieFolder);
         _localSeriesFolder =
             json['localSeriesFolder'] as String? ?? _ownLocal(_seriesFolder);
+        final trees = json['trees'];
+        if (trees is Map) _trees.addAll(trees.cast<String, String>());
+        _useTrees();
         final servers = json['nas'];
         if (servers is List) {
           _servers.addAll(servers.map(NasServer.fromJson).nonNulls);
@@ -516,6 +533,7 @@ class AppModel extends ChangeNotifier {
         'profiles': [for (final p in _profiles) p.toJson()],
         'active': _activeId,
         'nextId': _nextId,
+        'trees': _trees,
         'nas': [for (final s in _servers) s.toJson()],
         'movieFolder': _movieFolder,
         'seriesFolder': _seriesFolder,

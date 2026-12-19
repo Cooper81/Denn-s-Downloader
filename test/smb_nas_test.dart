@@ -99,6 +99,7 @@ void main() {
   late Directory share;
   late AppModel model;
   late SmbNas nas;
+  final passwords = MemoryPasswords();
 
   Future<void> prepare() async {
     temp = await Directory.systemTemp.createTemp('dd');
@@ -294,6 +295,57 @@ void main() {
       await temp.delete(recursive: true);
     });
   }
+
+  test('lädt in einen auf dem Handy gewählten Ordner', () async {
+    HttpOverrides.global = null;
+    final server = await FakeServer.start();
+    await prepare();
+    final card = await Directory(p.join(temp.path, 'karte')).create();
+    AppModel newModel() => AppModel(
+      dataDirectory: Directory(p.join(temp.path, 'data')),
+      defaultRoot: temp.path,
+      passwords: passwords,
+      nas: SmbNas(openTree: (tree) => DiskNas(card)),
+    );
+    model = newModel();
+    await model.saveProfile(
+      name: '',
+      server: server.url,
+      username: 'anna',
+      password: 'geheim',
+    );
+    // Den Pfad selbst gibt es nicht: Alles muss über die Erlaubnis laufen.
+    const chosen = '/storage/1234-ABCD/Videos';
+    await model.addDeviceFolder(chosen, 'content://karte');
+    expect(await model.setFolder(chosen, series: false), isTrue);
+
+    // Die Erlaubnis bleibt über einen Neustart.
+    await model.downloads.close();
+    model = newModel();
+    await model.start();
+    await model.download(
+      const XtreamMovie(
+        id: 11,
+        name: 'Die Reise',
+        categoryId: '1',
+        extension: 'mkv',
+      ),
+    );
+    final end = DateTime.now().add(const Duration(seconds: 20));
+    while (model.downloads.items.single.state != DownloadState.done) {
+      if (DateTime.now().isAfter(end)) {
+        fail('${model.downloads.items.single.toJson()}');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final file = File(p.join(card.path, 'Die Reise', 'Die Reise [11].mkv'));
+    expect(await file.readAsBytes(), server.video);
+    await model.downloads.remove('1:m11', deleteFile: true);
+    expect(await card.list().isEmpty, isTrue);
+    await model.downloads.close();
+    await server.close();
+    await temp.delete(recursive: true);
+  });
 
   testWidgets('die Ordnerwahl liest über die NAS-Verbindung', (tester) async {
     await tester.runAsync(() async {
