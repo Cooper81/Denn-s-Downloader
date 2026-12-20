@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import '../download/download_item.dart';
+import '../download/nfo.dart';
 import '../storage/storage.dart';
 import 'downloads_page.dart' show formatBytes, removeDownloads;
 import '../tv/tv.dart';
@@ -35,6 +37,86 @@ int _seasonOf(DownloadItem item) {
   final path = contextOf(item.path);
   final folder = path.basename(path.dirname(item.path));
   return int.tryParse(folder.replaceFirst('Staffel ', '')) ?? 0;
+}
+
+/// Liest die mitgeladene Beschreibung, `null`, wenn es keine gibt.
+Future<Nfo?> _nfo(AppModel model, String path) async {
+  try {
+    final bytes = await model.storage.read(path);
+    return bytes == null
+        ? null
+        : Nfo.parse(utf8.decode(bytes, allowMalformed: true));
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// Titel und Beschreibung, unter Windows mit dem Weg zur Datei.
+Future<void> _describe(
+  BuildContext context,
+  AppModel model,
+  DownloadItem item,
+) {
+  final path = contextOf(item.path);
+  final text = _nfo(model, '${path.withoutExtension(item.path)}.nfo');
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(item.label),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: FutureBuilder<Nfo?>(
+            future: text,
+            builder: (context, snapshot) =>
+                snapshot.connectionState != ConnectionState.done
+                ? const Center(child: CircularProgressIndicator())
+                : _NfoText(snapshot.data),
+          ),
+        ),
+      ),
+      actions: [
+        if (Platform.isWindows)
+          TextButton(
+            onPressed: () => _reveal(item),
+            child: const Text('Im Explorer zeigen'),
+          ),
+        FilledButton(
+          autofocus: true,
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Schließen'),
+        ),
+      ],
+    ),
+  );
+}
+
+class _NfoText extends StatelessWidget {
+  const _NfoText(this.nfo);
+
+  final Nfo? nfo;
+
+  @override
+  Widget build(BuildContext context) {
+    final nfo = this.nfo;
+    if (nfo == null) return const Text('Keine Beschreibung.');
+    const muted = TextStyle(color: AppColors.textMuted);
+    final facts = [
+      ?nfo.released,
+      ?nfo.genre,
+      if (nfo.rating case final rating?) '★ ${rating.toStringAsFixed(1)}',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        if (facts.isNotEmpty) Text(facts.join(' · '), style: muted),
+        if (nfo.plot case final plot?) Text(plot),
+        if (nfo.cast case final cast?) Text('Mit: $cast', style: muted),
+      ],
+    );
+  }
 }
 
 /// Im Explorer zeigen. Unter Android gibt es das nicht.
@@ -82,7 +164,9 @@ class FinishedView extends StatelessWidget {
                 url: item.poster,
               ),
               selected: selected?.contains(item.key),
-              onTap: () => selected == null ? _reveal(item) : onToggle([item]),
+              onTap: () => selected == null
+                  ? _describe(context, model, item)
+                  : onToggle([item]),
               onLongPress: () => onToggle([item]),
               onDelete: () => removeDownloads(context, model, [item]),
             ),
@@ -151,6 +235,7 @@ class _ShowPage extends StatefulWidget {
 
 class _ShowPageState extends State<_ShowPage> {
   int? _season;
+  Future<Nfo?>? _about;
   Set<String>? _selected;
 
   void _toggle(DownloadItem item) => setState(() {
@@ -186,9 +271,31 @@ class _ShowPageState extends State<_ShowPage> {
           final seasons = {for (final e in episodes) _seasonOf(e)}.toList()
             ..sort();
           final season = seasons.contains(_season) ? _season! : seasons.first;
+          final first = episodes.first;
+          final path = contextOf(first.path);
+          final showFile = path.join(
+            path.dirname(path.dirname(first.path)),
+            'tvshow.nfo',
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: FutureBuilder<Nfo?>(
+                  future: _about ??= _nfo(widget.model, showFile),
+                  builder: (context, snapshot) {
+                    final about = snapshot.data?.plot;
+                    return about == null
+                        ? const SizedBox.shrink()
+                        : Text(
+                            about,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                  },
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Wrap(
@@ -250,8 +357,9 @@ class _ShowPageState extends State<_ShowPage> {
                             url: item.thumb ?? item.poster,
                           ),
                           selected: _selected?.contains(item.key),
-                          onTap: () =>
-                              _selected == null ? _reveal(item) : _toggle(item),
+                          onTap: () => _selected == null
+                              ? _describe(context, widget.model, item)
+                              : _toggle(item),
                           onLongPress: () => _toggle(item),
                           onDelete: () =>
                               removeDownloads(context, widget.model, [item]),

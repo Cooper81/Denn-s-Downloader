@@ -21,6 +21,7 @@ class DownloadManager extends ChangeNotifier {
     this.prepare,
     this.fallbackFolder,
     this.connections,
+    this.describe,
     this.chunkSize = 8 << 20,
     this.storage = const FileStorage(),
     this.retryDelay = const Duration(minutes: 1),
@@ -60,6 +61,9 @@ class DownloadManager extends ChangeNotifier {
   final Dio _dio;
 
   /// Alle zehn Minuten reicht das für gut einen Tag ohne Fortschritt.
+  /// Beschreibungsdateien zu einem Titel: Pfad und Inhalt.
+  final Future<Map<String, String>> Function(DownloadItem item)? describe;
+
   /// Verbindungen je Download, ohne Angabe eine.
   final int Function()? connections;
 
@@ -285,8 +289,10 @@ class DownloadManager extends ChangeNotifier {
     if (_items.any((i) => i.path == item.path)) return;
     try {
       await storage.delete(item.partPath);
-      // Das Folgenbild gehört allein zu dieser Datei.
+      // Folgenbild und Beschreibung gehören allein zu dieser Datei.
       if (item.state != DownloadState.done || deleteFile) {
+        final path = contextOf(item.path);
+        await storage.delete('${path.withoutExtension(item.path)}.nfo');
         final thumb = item.thumbPath;
         for (final type in _imageTypes) {
           if (thumb != null) await storage.delete('$thumb.$type');
@@ -389,10 +395,11 @@ class DownloadManager extends ChangeNotifier {
           rest.every(
             (e) =>
                 !e.isDirectory &&
-                path.equals(
-                  path.withoutExtension(path.join(folder, e.name)),
-                  image,
-                ),
+                (e.name == 'tvshow.nfo' ||
+                    path.equals(
+                      path.withoutExtension(path.join(folder, e.name)),
+                      image,
+                    )),
           );
       if (rest.isNotEmpty && !onlyImage) return;
       for (final entry in rest) {
@@ -826,6 +833,26 @@ class DownloadManager extends ChangeNotifier {
     }
     await _saveImage(item.poster, item.posterPath);
     await _saveImage(item.thumb, item.thumbPath);
+    await _saveDescriptions(item);
+  }
+
+  /// Die Beschreibung ist wie die Bilder nur eine Zugabe.
+  Future<void> _saveDescriptions(DownloadItem item) async {
+    try {
+      final files = await describe?.call(item) ?? const {};
+      for (final MapEntry(:key, :value) in files.entries) {
+        if (await storage.length(key) != null) continue;
+        await storage.createDirectory(contextOf(key).dirname(key));
+        final file = await storage.openWrite(key, append: false);
+        try {
+          await file.write(utf8.encode(value));
+        } finally {
+          await file.close();
+        }
+      }
+    } on Object {
+      // Dann fehlt die Beschreibung.
+    }
   }
 
   Future<void> _saveImage(String? url, String? stem) async {

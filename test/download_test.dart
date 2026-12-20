@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:denns_downloader/app_model.dart';
 import 'package:denns_downloader/download/download_item.dart';
+import 'package:denns_downloader/download/nfo.dart';
 import 'package:denns_downloader/xtream/xtream_exception.dart';
 import 'package:denns_downloader/xtream/xtream_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -321,5 +322,41 @@ void main() {
       // Das erste Stück war schon da.
       expect(server.ranges, isNot(contains('bytes=0-262143')));
     });
+  });
+
+  test('Beschreibungen liegen neben den Videos und gehen mit ihnen', () async {
+    await model.download(await movie());
+    final film = await waitFor('1:m11', DownloadState.done);
+    final nfo = File('${p.withoutExtension(film.path)}.nfo');
+    final about = Nfo.parse(await nfo.readAsString())!;
+    expect(about.plot, 'Eine erfundene Geschichte.');
+    expect(about.genre, 'Abenteuer');
+
+    final show = (await model.series()).items.single;
+    final details = XtreamSeriesDetails.fromJson(
+      await model.client!.seriesInfo(show.id),
+    );
+    await model.downloadEpisodes(show, details.seasons.single.episodes);
+    final first = await waitFor('1:e101', DownloadState.done);
+    await waitFor('1:e102', DownloadState.done);
+    final tvshow = File(p.join(p.dirname(p.dirname(first.path)), 'tvshow.nfo'));
+    expect(Nfo.parse(await tvshow.readAsString())!.plot, 'Erfundene Fälle.');
+
+    await model.downloads.removeAll([
+      '1:m11',
+      '1:e101',
+      '1:e102',
+    ], deleteFile: true);
+    expect(await Directory(model.movieFolder).list().isEmpty, isTrue);
+    expect(await Directory(model.seriesFolder).list().isEmpty, isTrue);
+  });
+
+  test('Sonderzeichen überstehen die Beschreibungsdatei', () {
+    const nfo = Nfo(title: 'A & B', plot: '<x> "y"', cast: 'Eins, Zwei');
+    final read = Nfo.parse(nfo.toXml('movie'))!;
+    expect(
+      (read.title, read.plot, read.cast),
+      ('A & B', '<x> "y"', 'Eins, Zwei'),
+    );
   });
 }

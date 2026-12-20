@@ -2,6 +2,10 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.11.0
+
+- Die Beschreibung von Filmen und Serien wird mitgeladen und unter „Fertig“ angezeigt
+
 ## 1.10.0
 
 - Laden mit bis zu vier Verbindungen gleichzeitig, einstellbar unter „Einstellungen“

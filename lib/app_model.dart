@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'download/download_item.dart';
 import 'download/download_manager.dart';
 import 'download/nas_scan.dart';
+import 'download/nfo.dart';
 import 'download/size_lookup.dart';
 import 'nas/nas.dart';
 import 'nas/smb_nas.dart';
@@ -102,6 +103,7 @@ class AppModel extends ChangeNotifier {
       prepare: _prepare,
       fallbackFolder: (episode) => fallbackFolder(series: episode),
       connections: () => connections,
+      describe: _describe,
       storage: storage,
     );
   }
@@ -178,6 +180,78 @@ class AppModel extends ChangeNotifier {
     _trees[path] = tree;
     _useTrees();
     await _save();
+  }
+
+  /// Je Serie nur eine Anfrage, auch wenn viele Folgen geladen werden.
+  final _descriptions = <String, Future<Map<String, dynamic>>>{};
+
+  Future<Map<String, String>> _describe(DownloadItem item) async {
+    final credentials = _credentials[item.profile];
+    final series = item.seriesId;
+    if (credentials == null || (item.isEpisode && series == null)) {
+      return const {};
+    }
+    final key =
+        '${item.profile}:${item.isEpisode ? 's$series' : 'm${item.id}'}';
+    final request = _descriptions.putIfAbsent(key, () async {
+      final client = XtreamClient(credentials);
+      try {
+        return item.isEpisode
+            ? await client.seriesInfo(series!)
+            : await client.movieInfo(item.id);
+      } finally {
+        client.close();
+      }
+    });
+    final Map<String, dynamic> json;
+    try {
+      json = await request;
+    } on Object {
+      _descriptions.remove(key);
+      rethrow;
+    }
+    final path = contextOf(item.path);
+    final file = '${path.withoutExtension(item.path)}.nfo';
+    Nfo describe(
+      XtreamInfo info,
+      String title, {
+      String? plot,
+      int? season,
+      int? episode,
+    }) => Nfo(
+      title: title,
+      plot: plot ?? info.plot,
+      genre: info.genre,
+      released: info.releaseDate,
+      rating: info.rating,
+      cast: info.cast,
+      director: info.director,
+      season: season,
+      episode: episode,
+    );
+    if (!item.isEpisode) {
+      final nfo = describe(XtreamMovieDetails.fromJson(json).info, item.label);
+      return nfo.isEmpty ? const {} : {file: nfo.toXml('movie')};
+    }
+    final details = XtreamSeriesDetails.fromJson(json);
+    final show = describe(details.info, item.label.split(' · ').first);
+    final episode = details.seasons
+        .expand((s) => s.episodes)
+        .where((e) => e.id == item.id)
+        .firstOrNull;
+    final plot = episode?.plot;
+    return {
+      if (!show.isEmpty)
+        path.join(path.dirname(path.dirname(item.path)), 'tvshow.nfo'): show
+            .toXml('tvshow'),
+      if (episode != null && plot != null)
+        file: Nfo(
+          title: episode.title,
+          plot: plot,
+          season: episode.season,
+          episode: episode.number,
+        ).toXml('episodedetails'),
+    };
   }
 
   Future<void> setConnections(int count) async {

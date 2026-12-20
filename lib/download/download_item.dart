@@ -25,6 +25,7 @@ class DownloadItem {
     this.error,
     this.fallback = false,
     this.parts = '',
+    this.seriesId,
   });
 
   /// Zielpfad: `<Filme>\<Name>\<Name> [id].mkv`.
@@ -65,6 +66,7 @@ class DownloadItem {
         : 'Staffel ${episode.season}';
     return DownloadItem(
       profile: profile,
+      seriesId: series.id,
       isEpisode: true,
       id: episode.id,
       extension: extension,
@@ -136,12 +138,16 @@ class DownloadItem {
       total: total,
       state: state,
       fallback: true,
+      seriesId: seriesId,
     );
   }
 
   /// Beim Laden mit mehreren Verbindungen: die Nummern der fertigen Stücke.
   /// Dann hat die Teildatei Lücken und ihre Länge sagt nichts aus.
   final String parts;
+
+  /// Bei Folgen die Nummer der Serie, für deren Beschreibung.
+  final int? seriesId;
 
   String get key => isEpisode ? episodeKey(profile, id) : movieKey(profile, id);
   String get partPath => '$path.part';
@@ -177,6 +183,7 @@ class DownloadItem {
       error: next == DownloadState.failed ? error ?? this.error : null,
       fallback: fallback,
       parts: parts ?? this.parts,
+      seriesId: seriesId,
     );
   }
 
@@ -200,6 +207,7 @@ class DownloadItem {
     'error': error,
     'fallback': fallback,
     'parts': parts,
+    'seriesId': seriesId,
   };
 
   static DownloadItem? fromJson(Object? json) {
@@ -234,6 +242,7 @@ class DownloadItem {
       error: json['error'] as String?,
       fallback: json['fallback'] == true,
       parts: json['parts'] as String? ?? '',
+      seriesId: json['seriesId'] as int?,
     );
   }
 }
