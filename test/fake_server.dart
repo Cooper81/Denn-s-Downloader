@@ -29,6 +29,11 @@ class FakeServer {
 
   final ranges = <String?>[];
 
+  /// Gleichzeitige Videoabrufe, höchstens erlaubte und bisher meiste.
+  int allowed = 100;
+  int active = 0;
+  int peak = 0;
+
   /// Reihenfolge der Abrufe von Bildern und Videos.
   final fetched = <String>[];
 
@@ -97,7 +102,17 @@ class FakeServer {
         response.add([1, 2, 3]);
       } else {
         fetched.add(request.uri.pathSegments.last);
-        await _video(request);
+        if (active >= allowed) {
+          response.statusCode = 403;
+        } else {
+          active++;
+          if (active > peak) peak = active;
+          try {
+            await _video(request);
+          } finally {
+            active--;
+          }
+        }
       }
       await response.close();
     } on Object {
@@ -115,7 +130,10 @@ class FakeServer {
       return;
     }
     var start = 0;
+    var last = video.length - 1;
     if (range != null) {
+      final to = int.tryParse(range.substring(range.indexOf('-') + 1));
+      if (to != null && to < last) last = to;
       start = int.parse(range.substring(6, range.indexOf('-')));
       if (start >= video.length) {
         response.statusCode = 416;
@@ -125,11 +143,18 @@ class FakeServer {
       response.statusCode = 206;
       response.headers.set(
         'content-range',
-        'bytes $start-${video.length - 1}/${video.length}',
+        'bytes $start-$last/${video.length}',
       );
     }
     response.headers.contentType = ContentType('video', 'x-matroska');
-    response.contentLength = video.length - start;
+    response.contentLength = last + 1 - start;
+    if (last < video.length - 1) {
+      response.add(video.sublist(start, (start + last) ~/ 2));
+      await response.flush();
+      await Future<void>.delayed(stall + const Duration(milliseconds: 30));
+      response.add(video.sublist((start + last) ~/ 2, last + 1));
+      return;
+    }
     final cut = cutAfter;
     if (cut != null) {
       cutAfter = null;

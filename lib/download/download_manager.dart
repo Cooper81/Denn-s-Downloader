@@ -20,6 +20,8 @@ class DownloadManager extends ChangeNotifier {
     this.onBusy,
     this.prepare,
     this.fallbackFolder,
+    this.connections,
+    this.chunkSize = 8 << 20,
     this.storage = const FileStorage(),
     this.retryDelay = const Duration(minutes: 1),
     Dio? dio,
@@ -58,6 +60,12 @@ class DownloadManager extends ChangeNotifier {
   final Dio _dio;
 
   /// Alle zehn Minuten reicht das für gut einen Tag ohne Fortschritt.
+  /// Verbindungen je Download, ohne Angabe eine.
+  final int Function()? connections;
+
+  /// Stückgröße beim Laden mit mehreren Verbindungen.
+  int chunkSize;
+
   static const maxRetries = 150;
   static const _waits = [1, 1, 2, 5, 10];
   static const _block = 1 << 20;
@@ -340,6 +348,23 @@ class DownloadManager extends ChangeNotifier {
     await _save();
   }
 
+  /// Entfernt mehrere auf einmal. Vorher werden alle angehalten, sonst begänne
+  /// beim Entfernen des einen schon der nächste.
+  Future<void> removeAll(List<String> keys, {bool deleteFile = false}) async {
+    for (final key in keys) {
+      _forgetRetry(key);
+      _update(
+        key,
+        (i) => i.state == DownloadState.done
+            ? i
+            : i.copyWith(state: DownloadState.paused),
+      );
+    }
+    for (final key in keys) {
+      await remove(key, deleteFile: deleteFile);
+    }
+  }
+
   Future<void> clearDone() async {
     _items = [
       for (final i in _items)
@@ -427,6 +452,31 @@ class DownloadManager extends ChangeNotifier {
       }
       if (cancel.isCancelled) return;
 
+      // Einmal in Stücken begonnen, geht es auch so weiter: Die Teildatei hat
+      // dann Lücken. Ohne Teildatei zählen alte Stücke nicht.
+      if (partial == null && item.parts.isNotEmpty) {
+        item = item.copyWith(parts: '');
+        _update(key, (i) => i.copyWith(parts: ''));
+      }
+      final parallel = (connections?.call() ?? 1).clamp(1, 4);
+      if (parallel > 1 || item.parts.isNotEmpty) {
+        final total = await _rangeTotal(item, cancel);
+        if (cancel.isCancelled) return;
+        if (total != null &&
+            (total >= 2 * chunkSize || item.parts.isNotEmpty)) {
+          await _downloadChunks(item, total, partial, parallel, cancel);
+          if (cancel.isCancelled) return;
+          await storage.rename(item.partPath, item.path);
+          _finish(key, total);
+          return;
+        }
+        // Ohne Teilabrufe lassen sich die Lücken nicht füllen: von vorn.
+        if (item.parts.isNotEmpty) {
+          await storage.delete(item.partPath);
+          _update(key, (i) => i.copyWith(parts: ''));
+          throw const _Failure('Der Anbieter setzt nicht mehr fort.');
+        }
+      }
       var offset = partial ?? 0;
       final response = await _dio.getUri<ResponseBody>(
         resolveUri(item),
@@ -526,6 +576,162 @@ class DownloadManager extends ChangeNotifier {
       key,
       (i) => i.copyWith(state: DownloadState.done, received: size, total: size),
     );
+  }
+
+  /// Die Größe der Datei, wenn der Anbieter Teilabrufe kennt.
+  Future<int?> _rangeTotal(DownloadItem item, CancelToken cancel) async {
+    final response = await _dio.getUri<ResponseBody>(
+      resolveUri(item),
+      cancelToken: cancel,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {'Range': 'bytes=0-0'},
+        validateStatus: (s) => s == 200 || s == 206,
+      ),
+    );
+    await response.data!.stream.listen((_) {}).cancel();
+    if (response.statusCode != 206) return null;
+    final range = response.headers.value('content-range') ?? '';
+    return int.tryParse(range.substring(range.lastIndexOf('/') + 1));
+  }
+
+  /// Lädt die Datei in Stücken über mehrere Verbindungen. Lehnt der Anbieter
+  /// eine weitere ab, hört diese auf und die anderen machen weiter.
+  Future<void> _downloadChunks(
+    DownloadItem item,
+    int total,
+    int? partial,
+    int parallel,
+    CancelToken cancel,
+  ) async {
+    final key = item.key;
+    final size = chunkSize;
+    final count = (total + size - 1) ~/ size;
+    int lengthOf(int index) => index == count - 1 ? total - index * size : size;
+    final done = <int>{
+      if (partial != null)
+        for (final text in item.parts.split(','))
+          if (int.tryParse(text) case final index? when index < count) index,
+    };
+    // Eine Teildatei aus einem Lauf mit einer Verbindung: ganze Stücke zählen.
+    if (partial != null && item.parts.isEmpty) {
+      done.addAll([for (var i = 0; i < partial ~/ size; i++) i]);
+    }
+    final open = [
+      for (var i = 0; i < count; i++)
+        if (!done.contains(i)) i,
+    ];
+    var received = done.fold<int>(0, (sum, i) => sum + lengthOf(i));
+    String list() => (done.toList()..sort()).join(',');
+    // Vor dem ersten Schreiben merken: Ab jetzt kann die Datei Lücken haben.
+    _update(
+      key,
+      (i) => i.copyWith(total: total, received: received, parts: '${list()},'),
+    );
+    await _save();
+    final file = await storage.openWrite(
+      item.partPath,
+      append: partial != null,
+    );
+    // Nie zwei Schreibvorgänge gleichzeitig auf dieselbe Datei.
+    var writing = Future<void>.value();
+    Future<void> write(Uint8List data, int offset) {
+      final next = writing.then((_) => file.writeAt(data, offset));
+      writing = next.then((_) {}, onError: (Object _) {});
+      return next;
+    }
+
+    var workers = 0;
+    var failures = 0;
+    Future<void> work() async {
+      while (open.isNotEmpty && !cancel.isCancelled) {
+        final index = open.removeAt(0);
+        final start = index * size;
+        final end = start + lengthOf(index);
+        var position = start;
+        var got = 0;
+        try {
+          final response = await _dio.getUri<ResponseBody>(
+            resolveUri(item),
+            cancelToken: cancel,
+            options: Options(
+              responseType: ResponseType.stream,
+              headers: {'Range': 'bytes=$start-${end - 1}'},
+              validateStatus: (s) => s == 206,
+            ),
+          );
+          final buffer = BytesBuilder(copy: false);
+          Future<void> flush() async {
+            if (buffer.isEmpty) return;
+            final data = buffer.takeBytes();
+            final offset = position;
+            position += data.length;
+            await write(data, offset);
+          }
+
+          await for (final chunk in response.data!.stream) {
+            final room = end - start - got;
+            if (cancel.isCancelled || room <= 0) break;
+            final data = chunk.length > room
+                ? Uint8List.sublistView(chunk, 0, room)
+                : chunk;
+            buffer.add(data);
+            got += data.length;
+            received += data.length;
+            if (buffer.length >= _block) await flush();
+            _progress(key, received);
+          }
+          await flush();
+          if (cancel.isCancelled) return;
+          if (position < end) {
+            throw const _Failure('Die Verbindung brach vorzeitig ab.');
+          }
+          done.add(index);
+          _update(key, (i) => i.copyWith(parts: '${list()},'));
+          await _save();
+        } on Object {
+          received -= got;
+          open.insert(0, index);
+          if (cancel.isCancelled || workers > 1) return;
+          if (++failures > 3) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 500 * failures));
+        }
+      }
+    }
+
+    try {
+      // Stücke, die eine aufgegebene Verbindung zurückgelegt hat, holt eine
+      // weitere Runde.
+      var first = true;
+      while (open.isNotEmpty && !cancel.isCancelled) {
+        final lanes = first ? parallel : 1;
+        first = false;
+        await Future.wait([
+          for (var i = 0; i < lanes; i++)
+            () async {
+              workers++;
+              try {
+                await work();
+              } finally {
+                workers--;
+              }
+            }(),
+        ]);
+      }
+    } finally {
+      await writing;
+      try {
+        await file.close();
+      } on FileSystemException {
+        // Die Verbindung zum NAS ist weg.
+      }
+      // Gezählt wird nur, was in ganzen Stücken da ist.
+      final kept = done.fold<int>(0, (sum, i) => sum + lengthOf(i));
+      _update(
+        key,
+        (i) => i.state == DownloadState.done ? i : i.copyWith(received: kept),
+      );
+    }
   }
 
   /// Fehlertexte ohne Adresse, in ihr steht das Passwort.

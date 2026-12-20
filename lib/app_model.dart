@@ -101,6 +101,7 @@ class AppModel extends ChangeNotifier {
       onBusy: onBusy,
       prepare: _prepare,
       fallbackFolder: (episode) => fallbackFolder(series: episode),
+      connections: () => connections,
       storage: storage,
     );
   }
@@ -131,6 +132,9 @@ class AppModel extends ChangeNotifier {
   bool _loaded = false;
   String? _movieFolder;
   String? _seriesFolder;
+
+  /// Verbindungen je Download, 1 bis 4.
+  int connections = 1;
 
   /// Der zuletzt selbst gewählte Ordner auf dem Gerät.
   String? _localMovieFolder;
@@ -176,6 +180,12 @@ class AppModel extends ChangeNotifier {
     await _save();
   }
 
+  Future<void> setConnections(int count) async {
+    connections = count.clamp(1, 4);
+    notifyListeners();
+    await _save();
+  }
+
   static String? _ownLocal(String? folder) =>
       folder == null || isNetworkPath(folder) ? null : folder;
 
@@ -185,6 +195,7 @@ class AppModel extends ChangeNotifier {
         final json = jsonDecode(await _settings.readAsString()) as Map;
         _movieFolder = json['movieFolder'] as String?;
         _seriesFolder = json['seriesFolder'] as String?;
+        connections = ((json['connections'] as int?) ?? 1).clamp(1, 4);
         _localMovieFolder =
             json['localMovieFolder'] as String? ?? _ownLocal(_movieFolder);
         _localSeriesFolder =
@@ -537,6 +548,7 @@ class AppModel extends ChangeNotifier {
         'nas': [for (final s in _servers) s.toJson()],
         'movieFolder': _movieFolder,
         'seriesFolder': _seriesFolder,
+        'connections': connections,
         'localMovieFolder': _localMovieFolder,
         'localSeriesFolder': _localSeriesFolder,
       }),

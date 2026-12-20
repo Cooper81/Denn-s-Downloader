@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tv/tv.dart';
+
 /// Farben wie in Denn's IPTV.
 abstract final class AppColors {
   static const background = Color(0xFF05060D);
@@ -37,7 +39,22 @@ ThemeData get appTheme {
     borderRadius: const BorderRadius.all(Radius.circular(12)),
     borderSide: BorderSide(color: color),
   );
+  // Am Fernseher muss man aus Sofa-Entfernung sehen, wo man steht.
+  final focusRing = ButtonStyle(
+    side: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? const BorderSide(color: AppColors.cyan, width: 3)
+          : null,
+    ),
+  );
   return base.copyWith(
+    focusColor: isTv ? AppColors.accent.withValues(alpha: 0.45) : null,
+    filledButtonTheme: isTv ? FilledButtonThemeData(style: focusRing) : null,
+    outlinedButtonTheme: isTv
+        ? OutlinedButtonThemeData(style: focusRing)
+        : null,
+    textButtonTheme: isTv ? TextButtonThemeData(style: focusRing) : null,
+    iconButtonTheme: isTv ? IconButtonThemeData(style: focusRing) : null,
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: AppColors.cyan,
     ),

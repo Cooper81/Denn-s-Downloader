@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tv/tv.dart';
+
 import '../app_model.dart';
 import '../xtream/xtream_exception.dart';
 import 'theme.dart';
@@ -114,46 +116,62 @@ class _LoginPageState extends State<LoginPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textMuted),
               ),
-              TextField(
-                controller: _name,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Profilname (freiwillig)',
-                  prefixIcon: Icon(Icons.badge_outlined),
+              TvInput(
+                builder: (node, focus) => TextField(
+                  focusNode: node,
+                  autofocus: focus,
+                  controller: _name,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Profilname (freiwillig)',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                  ),
                 ),
               ),
-              TextField(
-                controller: _server,
+              TvInput(
                 autofocus: true,
-                onChanged: _splitLink,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Server-Adresse',
-                  hintText: 'http://anbieter.example:8080',
-                  prefixIcon: Icon(Icons.dns_outlined),
+                builder: (node, focus) => TextField(
+                  focusNode: node,
+                  autofocus: focus,
+                  controller: _server,
+                  onChanged: _splitLink,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Server-Adresse',
+                    hintText: 'http://anbieter.example:8080',
+                    prefixIcon: Icon(Icons.dns_outlined),
+                  ),
                 ),
               ),
-              TextField(
-                controller: _user,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Benutzername',
-                  prefixIcon: Icon(Icons.person_outline),
+              TvInput(
+                builder: (node, focus) => TextField(
+                  focusNode: node,
+                  autofocus: focus,
+                  controller: _user,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Benutzername',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
                 ),
               ),
-              TextField(
-                controller: _password,
-                obscureText: _hidden,
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Passwort',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    tooltip: _hidden ? 'Anzeigen' : 'Verbergen',
-                    icon: Icon(
-                      _hidden ? Icons.visibility : Icons.visibility_off,
+              TvInput(
+                builder: (node, focus) => TextField(
+                  focusNode: node,
+                  autofocus: focus,
+                  controller: _password,
+                  obscureText: _hidden,
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: 'Passwort',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      tooltip: _hidden ? 'Anzeigen' : 'Verbergen',
+                      icon: Icon(
+                        _hidden ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(() => _hidden = !_hidden),
                     ),
-                    onPressed: () => setState(() => _hidden = !_hidden),
                   ),
                 ),
               ),

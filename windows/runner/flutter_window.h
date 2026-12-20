@@ -16,6 +16,10 @@ class FlutterWindow : public Win32Window {
   virtual ~FlutterWindow();
 
  protected:
+  // Merkt sich Lage und Größe des Fensters, damit es beim nächsten Start auf
+  // demselben Bildschirm erscheint.
+  void SavePlacement(HWND hwnd);
+
   // Win32Window:
   bool OnCreate() override;
   void OnDestroy() override;

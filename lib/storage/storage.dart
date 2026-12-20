@@ -9,9 +9,10 @@ bool isNetworkPath(String path) => path.startsWith(r'\\');
 
 p.Context contextOf(String path) => isNetworkPath(path) ? p.windows : p.context;
 
-/// Schreibt fortlaufend ans Ende einer Datei.
+/// Schreibt in eine Datei, fortlaufend oder an einer bestimmten Stelle.
 abstract class FileWriter {
   Future<void> write(Uint8List data);
+  Future<void> writeAt(Uint8List data, int offset);
   Future<void> close();
 }
 
@@ -105,6 +106,12 @@ class _Writer implements FileWriter {
 
   @override
   Future<void> write(Uint8List data) => _file.writeFrom(data);
+
+  @override
+  Future<void> writeAt(Uint8List data, int offset) async {
+    await _file.setPosition(offset);
+    await _file.writeFrom(data);
+  }
 
   @override
   Future<void> close() => _file.close();

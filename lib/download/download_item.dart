@@ -24,6 +24,7 @@ class DownloadItem {
     this.state = DownloadState.waiting,
     this.error,
     this.fallback = false,
+    this.parts = '',
   });
 
   /// Zielpfad: `<Filme>\<Name>\<Name> [id].mkv`.
@@ -138,6 +139,10 @@ class DownloadItem {
     );
   }
 
+  /// Beim Laden mit mehreren Verbindungen: die Nummern der fertigen Stücke.
+  /// Dann hat die Teildatei Lücken und ihre Länge sagt nichts aus.
+  final String parts;
+
   String get key => isEpisode ? episodeKey(profile, id) : movieKey(profile, id);
   String get partPath => '$path.part';
   double? get progress => total <= 0 ? null : (received / total).clamp(0, 1);
@@ -151,6 +156,7 @@ class DownloadItem {
     int? total,
     DownloadState? state,
     String? error,
+    String? parts,
   }) {
     final next = state ?? this.state;
     return DownloadItem(
@@ -170,6 +176,7 @@ class DownloadItem {
       // Eine Fehlermeldung gehört nur zum gescheiterten Zustand.
       error: next == DownloadState.failed ? error ?? this.error : null,
       fallback: fallback,
+      parts: parts ?? this.parts,
     );
   }
 
@@ -192,6 +199,7 @@ class DownloadItem {
         : state.name,
     'error': error,
     'fallback': fallback,
+    'parts': parts,
   };
 
   static DownloadItem? fromJson(Object? json) {
@@ -225,6 +233,7 @@ class DownloadItem {
           DownloadState.paused,
       error: json['error'] as String?,
       fallback: json['fallback'] == true,
+      parts: json['parts'] as String? ?? '',
     );
   }
 }

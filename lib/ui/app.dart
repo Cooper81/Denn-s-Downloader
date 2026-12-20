@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_model.dart';
 import '../download/download_item.dart';
 import '../update/update_dialog.dart';
+import '../tv/tv.dart';
 import '../update/update_service.dart';
 import 'catalog_page.dart';
 import 'downloads_page.dart';
@@ -28,6 +29,14 @@ class DownloaderApp extends StatelessWidget {
     title: "Denn's Downloader",
     debugShowCheckedModeBanner: false,
     theme: appTheme,
+    // Aus Sofa-Entfernung wirkt die Schrift größer als gedacht.
+    builder: (context, child) => isTv
+        ? MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(0.85)),
+            child: child!,
+          )
+        : child!,
     home: ListenableBuilder(
       listenable: model,
       builder: (context, _) {

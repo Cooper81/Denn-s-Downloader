@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tv/tv.dart';
+
 import '../app_model.dart';
 import '../download/download_item.dart';
 import '../xtream/search_text.dart';
@@ -149,6 +151,7 @@ class _CatalogPageState<T> extends State<CatalogPage<T>> {
                     ? null
                     : catalog.categories[index - 1];
                 return ListTile(
+                  autofocus: isTv && index == 0,
                   dense: true,
                   selected: query.isEmpty && _category == category?.id,
                   selectedColor: AppColors.cyan,
@@ -199,20 +202,24 @@ class _CatalogPageState<T> extends State<CatalogPage<T>> {
                   spacing: 8,
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: _search,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: 'Suchen',
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: _search.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Suche leeren',
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () => setState(_search.clear),
-                                ),
+                      child: TvInput(
+                        builder: (node, focus) => TextField(
+                          focusNode: node,
+                          autofocus: focus,
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: 'Suchen',
+                            prefixIcon: const Icon(Icons.search),
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Suche leeren',
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => setState(_search.clear),
+                                  ),
+                          ),
                         ),
                       ),
                     ),
@@ -249,38 +256,41 @@ class _CatalogPageState<T> extends State<CatalogPage<T>> {
     );
   }
 
-  Widget _card(T item) => Card(
-    clipBehavior: Clip.antiAlias,
-    margin: EdgeInsets.zero,
-    child: InkWell(
-      onTap: () => widget.onOpen(item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Poster(url: widget.imageOf(item)),
-                if (widget.badge case final badge?)
-                  Positioned(right: 4, bottom: 4, child: badge(item)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(6),
-            child: Tooltip(
-              message: widget.nameOf(item),
-              waitDuration: const Duration(milliseconds: 600),
-              child: Text(
-                widget.nameOf(item),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12),
+  Widget _card(T item) => TvFrame(
+    child: Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        focusColor: AppColors.accent.withValues(alpha: 0.35),
+        onTap: () => widget.onOpen(item),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Poster(url: widget.imageOf(item)),
+                  if (widget.badge case final badge? when !isTv)
+                    Positioned(right: 4, bottom: 4, child: badge(item)),
+                ],
               ),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: Tooltip(
+                message: widget.nameOf(item),
+                waitDuration: const Duration(milliseconds: 600),
+                child: Text(
+                  widget.nameOf(item),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );

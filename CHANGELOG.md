@@ -2,6 +2,14 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.10.0
+
+- Laden mit bis zu vier Verbindungen gleichzeitig, einstellbar unter „Einstellungen“
+- Fire TV und Android TV: Bedienung mit der Fernbedienung, Eintrag im TV-Menü
+- Windows: App-Symbol mit dunklem Hintergrund wie bei Denn's IPTV
+- Windows: Das Fenster öffnet wieder auf demselben Bildschirm, an derselben Stelle und in derselben Größe
+- Downloads: mehrere auswählen und auf einmal anhalten, fortsetzen oder löschen
+
 ## 1.9.0
 
 - Android: Downloads laufen bei ausgeschaltetem Bildschirm ohne Zeitgrenze bis zum Ende

@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../tv/tv.dart';
+
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
@@ -47,6 +50,30 @@ class SettingsPage extends StatelessWidget {
             key: ValueKey('series:${model.seriesFolder}'),
             model: model,
             series: true,
+          ),
+          const SizedBox(height: 32),
+          Text('Verbindungen je Download', style: titles),
+          const SizedBox(height: 4),
+          Text(
+            'Mehr Verbindungen laden schneller, wenn dein Anbieter jede einzeln '
+            'drosselt. Sie zählen wie Geräte, die gleichzeitig schauen'
+            '${account != null && account.maxConnections > 0 ? '. Dein Konto erlaubt ${account.maxConnections}.' : '.'}',
+            style: const TextStyle(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 1, label: Text('1')),
+                ButtonSegment(value: 2, label: Text('2')),
+                ButtonSegment(value: 3, label: Text('3')),
+                ButtonSegment(value: 4, label: Text('4')),
+              ],
+              selected: {model.connections},
+              showSelectedIcon: false,
+              onSelectionChanged: (value) => model.setConnections(value.single),
+            ),
           ),
           const SizedBox(height: 32),
           Text('NAS', style: titles),
@@ -304,12 +331,13 @@ class _FolderFieldState extends State<_FolderField> {
         builder: (context) => SimpleDialog(
           title: Text(title),
           children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, -1),
-              child: Text(
-                Platform.isAndroid ? 'Ordner auf dem Handy …' : 'Auf dem PC',
+            if (!isTv)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, -1),
+                child: Text(
+                  Platform.isAndroid ? 'Ordner auf dem Handy …' : 'Auf dem PC',
+                ),
               ),
-            ),
             if (Platform.isAndroid)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, -2),
@@ -344,6 +372,13 @@ class _FolderFieldState extends State<_FolderField> {
     }
     // Android: Der Dialog des Geräts fragt, ob die App in den angetippten
     // Ordner schreiben darf.
+    if (isTv) {
+      // Ohne Dateidialog: der Standardordner, ein anderer lässt sich eintippen.
+      await _apply(
+        p.join(widget.model.defaultRoot, widget.series ? 'Serien' : 'Filme'),
+      );
+      return;
+    }
     if (Platform.isAndroid) {
       final messenger = ScaffoldMessenger.of(context);
       final tree = await pickDeviceFolder();
@@ -370,16 +405,20 @@ class _FolderFieldState extends State<_FolderField> {
 
   @override
   Widget build(BuildContext context) {
-    final field = TextField(
-      controller: _text,
-      onSubmitted: _apply,
-      decoration: InputDecoration(
-        labelText: widget.series ? 'Ordner für Serien' : 'Ordner für Filme',
-        helperText: isNetworkPath(_current)
-            ? 'Ist das NAS nicht erreichbar: '
-                  '${widget.model.localFolder(series: widget.series)}'
-            : null,
-        helperMaxLines: 2,
+    final field = TvInput(
+      builder: (node, focus) => TextField(
+        focusNode: node,
+        autofocus: focus,
+        controller: _text,
+        onSubmitted: _apply,
+        decoration: InputDecoration(
+          labelText: widget.series ? 'Ordner für Serien' : 'Ordner für Filme',
+          helperText: isNetworkPath(_current)
+              ? 'Ist das NAS nicht erreichbar: '
+                    '${widget.model.localFolder(series: widget.series)}'
+              : null,
+          helperMaxLines: 2,
+        ),
       ),
     );
     final buttons = [

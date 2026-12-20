@@ -12,6 +12,8 @@ import '../app_model.dart';
 import '../download/download_item.dart';
 import '../storage/storage.dart';
 import 'downloads_page.dart' show formatBytes, removeDownloads;
+import '../tv/tv.dart';
+import 'selection_bar.dart';
 import 'theme.dart';
 
 /// Ordner der Serie, unter ihm liegen die Staffeln.
@@ -47,6 +49,8 @@ class FinishedView extends StatelessWidget {
     required this.model,
     required this.items,
     required this.series,
+    required this.selected,
+    required this.onToggle,
     super.key,
   });
 
@@ -55,6 +59,12 @@ class FinishedView extends StatelessWidget {
   /// Nur fertige, schon nach Lokal/NAS und Filme/Serien gefiltert.
   final List<DownloadItem> items;
   final bool series;
+
+  /// Schlüssel der Ausgewählten, `null`, solange nicht ausgewählt wird.
+  final Set<String>? selected;
+
+  /// Wählt alle davon an oder ab und beginnt notfalls die Auswahl.
+  final void Function(List<DownloadItem>) onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +81,9 @@ class FinishedView extends StatelessWidget {
                 stem: item.posterPath,
                 url: item.poster,
               ),
-              onTap: () => _reveal(item),
+              selected: selected?.contains(item.key),
+              onTap: () => selected == null ? _reveal(item) : onToggle([item]),
+              onLongPress: () => onToggle([item]),
               onDelete: () => removeDownloads(context, model, [item]),
             ),
         ],
@@ -96,16 +108,22 @@ class FinishedView extends StatelessWidget {
               stem: episodes.first.posterPath,
               url: episodes.first.poster,
             ),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _ShowPage(
-                  model: model,
-                  show: key,
-                  onNas: isNetworkPath(episodes.first.path),
-                  name: _showName(episodes.first),
-                ),
-              ),
-            ),
+            selected: selected == null
+                ? null
+                : episodes.every((e) => selected!.contains(e.key)),
+            onTap: () => selected == null
+                ? Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _ShowPage(
+                        model: model,
+                        show: key,
+                        onNas: isNetworkPath(episodes.first.path),
+                        name: _showName(episodes.first),
+                      ),
+                    ),
+                  )
+                : onToggle(episodes),
+            onLongPress: () => onToggle(episodes),
             onDelete: () => removeDownloads(context, model, episodes),
           ),
       ],
@@ -133,6 +151,12 @@ class _ShowPage extends StatefulWidget {
 
 class _ShowPageState extends State<_ShowPage> {
   int? _season;
+  Set<String>? _selected;
+
+  void _toggle(DownloadItem item) => setState(() {
+    final selected = _selected ??= {};
+    if (!selected.remove(item.key)) selected.add(item.key);
+  });
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -184,6 +208,32 @@ class _ShowPageState extends State<_ShowPage> {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: SelectionBar(
+                  selected: _selected?.length,
+                  onStart: () => setState(() => _selected = {}),
+                  // "Alle" meint die gezeigte Staffel.
+                  onAll: () => setState(
+                    () => (_selected ??= {}).addAll([
+                      for (final e in episodes)
+                        if (_seasonOf(e) == season) e.key,
+                    ]),
+                  ),
+                  onCancel: () => setState(() => _selected = null),
+                  onRemove: () async {
+                    final removed = await removeDownloads(
+                      context,
+                      widget.model,
+                      [
+                        for (final e in episodes)
+                          if (_selected?.contains(e.key) ?? false) e,
+                      ],
+                    );
+                    if (removed && mounted) setState(() => _selected = null);
+                  },
+                ),
+              ),
               Expanded(
                 child: _Grid(
                   wide: true,
@@ -199,7 +249,10 @@ class _ShowPageState extends State<_ShowPage> {
                             stem: item.thumbPath,
                             url: item.thumb ?? item.poster,
                           ),
-                          onTap: () => _reveal(item),
+                          selected: _selected?.contains(item.key),
+                          onTap: () =>
+                              _selected == null ? _reveal(item) : _toggle(item),
+                          onLongPress: () => _toggle(item),
                           onDelete: () =>
                               removeDownloads(context, widget.model, [item]),
                         ),
@@ -250,6 +303,8 @@ class _Tile extends StatelessWidget {
     required this.cover,
     required this.onTap,
     required this.onDelete,
+    required this.onLongPress,
+    this.selected,
     this.folder = false,
     super.key,
   });
@@ -259,6 +314,10 @@ class _Tile extends StatelessWidget {
   final Widget cover;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final VoidCallback onLongPress;
+
+  /// `null`, solange nicht ausgewählt wird.
+  final bool? selected;
   final bool folder;
 
   @override
@@ -266,51 +325,75 @@ class _Tile extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(
-        child: ClipRRect(
-          borderRadius: const BorderRadius.all(Radius.circular(10)),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              cover,
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(onTap: onTap),
-              ),
-              Positioned(
-                top: 6,
-                right: 6,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    color: Color(0xB3000000),
-                    borderRadius: BorderRadius.all(Radius.circular(6)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+        child: TvFrame(
+          radius: 10,
+          child: ClipRRect(
+            borderRadius: const BorderRadius.all(Radius.circular(10)),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                cover,
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: onTap, onLongPress: onLongPress),
+                ),
+                if (selected case final chosen?)
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    // Antippen geht durch auf die Kachel.
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: Color(0xCC000000),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          chosen
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          color: chosen ? AppColors.cyan : Colors.white,
+                          size: 26,
+                        ),
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
-                      children: [
-                        Icon(
-                          folder ? Icons.folder : Icons.download_done,
-                          size: 13,
-                          color: folder ? AppColors.cyan : AppColors.success,
-                        ),
-                        Text(
-                          badge,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                  ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: Color(0xB3000000),
+                      borderRadius: BorderRadius.all(Radius.circular(6)),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          Icon(
+                            folder ? Icons.folder : Icons.download_done,
+                            size: 13,
+                            color: folder ? AppColors.cyan : AppColors.success,
                           ),
-                        ),
-                      ],
+                          Text(
+                            badge,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -333,12 +416,13 @@ class _Tile extends StatelessWidget {
                 ),
               ),
             ),
-            IconButton(
-              tooltip: 'Entfernen',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.delete_outline, size: 20),
-              onPressed: onDelete,
-            ),
+            if (selected == null)
+              IconButton(
+                tooltip: 'Entfernen',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_outline, size: 20),
+                onPressed: onDelete,
+              ),
           ],
         ),
       ),

@@ -254,4 +254,72 @@ void main() {
     await model.downloads.remove('1:e102', deleteFile: true);
     expect(await Directory(model.seriesFolder).list().isEmpty, isTrue);
   });
+
+  test('mehrere auf einmal entfernen', () async {
+    final show = (await model.series()).items.single;
+    final details = XtreamSeriesDetails.fromJson(
+      await model.client!.seriesInfo(show.id),
+    );
+    server.stall = const Duration(seconds: 3);
+    await model.download(await movie());
+    await model.downloadEpisodes(show, details.seasons.single.episodes);
+    await waitFor('1:m11', DownloadState.running);
+    await model.downloads.removeAll(['1:m11', '1:e101']);
+    expect([for (final i in model.downloads.items) i.key], ['1:e102']);
+    // Von den entfernten wurde keiner mehr angefangen.
+    server.stall = Duration.zero;
+    await waitFor('1:e102', DownloadState.done);
+    expect(server.fetched, isNot(contains('101.mp4')));
+  });
+
+  group('mehrere Verbindungen', () {
+    Future<void> prepare() async {
+      await model.setConnections(4);
+      model.downloads.chunkSize = 256 << 10;
+    }
+
+    test('laden gleichzeitig und ergeben dieselbe Datei', () async {
+      await prepare();
+      await model.download(await movie());
+      final done = await waitFor('1:m11', DownloadState.done);
+      expect(await File(done.path).readAsBytes(), server.video);
+      expect(server.peak, greaterThan(1));
+    });
+
+    test('abgelehnte Verbindungen stören nicht', () async {
+      await prepare();
+      server.allowed = 1;
+      await model.download(await movie());
+      final done = await waitFor('1:m11', DownloadState.done);
+      expect(await File(done.path).readAsBytes(), server.video);
+    });
+
+    test('angehalten geht es mit den fehlenden Stücken weiter', () async {
+      await prepare();
+      server.stall = const Duration(milliseconds: 150);
+      await model.download(await movie());
+      final end = DateTime.now().add(const Duration(seconds: 20));
+      while (model.downloads.find('1:m11')!.parts.length < 2) {
+        expect(DateTime.now().isBefore(end), isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await model.downloads.pause('1:m11');
+      await model.downloads.close();
+      server.stall = Duration.zero;
+
+      model = newModel();
+      await model.start();
+      model.downloads.chunkSize = 256 << 10;
+      expect(model.connections, 4);
+      final kept = model.downloads.find('1:m11')!;
+      expect(kept.received, greaterThan(0));
+      expect(kept.received, lessThan(server.video.length));
+      server.ranges.clear();
+      await model.downloads.resume('1:m11');
+      final done = await waitFor('1:m11', DownloadState.done);
+      expect(await File(done.path).readAsBytes(), server.video);
+      // Das erste Stück war schon da.
+      expect(server.ranges, isNot(contains('bytes=0-262143')));
+    });
+  });
 }

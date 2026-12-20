@@ -196,9 +196,14 @@ class _SmbFile implements FileWriter {
 
   @override
   Future<void> write(Uint8List data) async {
+    await writeAt(data, _offset);
+    _offset += data.length;
+  }
+
+  @override
+  Future<void> writeAt(Uint8List data, int offset) async {
     try {
-      await _writer.write(data, _offset);
-      _offset += data.length;
+      await _writer.write(data, offset);
     } on Object catch (error) {
       throw FileSystemException(nasErrorText(error), _path);
     }

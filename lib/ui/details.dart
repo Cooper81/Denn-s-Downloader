@@ -7,6 +7,7 @@ import '../download/size_lookup.dart';
 import '../xtream/xtream_models.dart';
 import 'downloads_page.dart' show formatBytes;
 import 'file_size.dart';
+import '../tv/tv.dart';
 import 'theme.dart';
 
 class Poster extends StatelessWidget {
@@ -186,6 +187,8 @@ class _MovieDialogState extends State<MovieDialog> {
                 _ => 'Herunterladen',
               };
               return FilledButton.icon(
+                // OK auf der Fernbedienung lädt gleich.
+                autofocus: isTv,
                 icon: const Icon(Icons.download),
                 label: Text(
                   total == null ? label : '$label · ${formatBytes(total)}',
@@ -306,6 +309,7 @@ class _SeriesDialogState extends State<SeriesDialog> {
             child: _estimate(
               all,
               (size) => FilledButton.icon(
+                autofocus: isTv,
                 icon: const Icon(Icons.download),
                 label: Text('Ganze Serie laden (${all.length} Folgen)$size'),
                 onPressed: () => model.downloadEpisodes(series, all),

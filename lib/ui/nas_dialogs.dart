@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../tv/tv.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../app_model.dart';
@@ -77,12 +80,16 @@ class _NasDialogState extends State<_NasDialog> {
     String? hint, {
     bool secret = false,
     bool focus = false,
-  }) => TextField(
-    controller: controller,
+  }) => TvInput(
     autofocus: focus,
-    obscureText: secret,
-    onSubmitted: (_) => _save(),
-    decoration: InputDecoration(labelText: label, hintText: hint),
+    builder: (node, focus) => TextField(
+      focusNode: node,
+      autofocus: focus,
+      controller: controller,
+      obscureText: secret,
+      onSubmitted: (_) => _save(),
+      decoration: InputDecoration(labelText: label, hintText: hint),
+    ),
   );
 
   @override
@@ -219,11 +226,15 @@ class _FolderDialogState extends State<_FolderDialog> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Neuer Ordner'),
-        content: TextField(
-          controller: name,
+        content: TvInput(
           autofocus: true,
-          onSubmitted: (text) => Navigator.pop(context, text),
-          decoration: const InputDecoration(labelText: 'Name'),
+          builder: (node, focus) => TextField(
+            focusNode: node,
+            autofocus: focus,
+            controller: name,
+            onSubmitted: (text) => Navigator.pop(context, text),
+            decoration: const InputDecoration(labelText: 'Name'),
+          ),
         ),
         actions: [
           TextButton(

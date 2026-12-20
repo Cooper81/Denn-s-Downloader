@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../app_model.dart';
 import '../download/download_item.dart';
 import '../download/download_manager.dart';
+import '../tv/tv.dart';
 import 'finished_view.dart';
+import 'selection_bar.dart';
 import 'theme.dart';
 
 String formatBytes(num bytes) {
@@ -28,7 +30,8 @@ String _remaining(double seconds) {
 /// NAS heißt: Das Ziel ist ein Netzwerkpfad.
 bool _onNas(DownloadItem item) => item.path.startsWith(r'\\');
 
-Future<void> removeDownloads(
+/// Fragt einmal für alle und entfernt. `false` bei Abbruch.
+Future<bool> removeDownloads(
   BuildContext context,
   AppModel model,
   List<DownloadItem> items,
@@ -36,19 +39,27 @@ Future<void> removeDownloads(
   final done = items.every((i) => i.state == DownloadState.done);
   // Vom NAS zeigt die Liste, was dort liegt: Nur ausblenden ginge nicht.
   final onNas = done && items.every(_onNas);
-  final what = items.length == 1
+  final one = items.length == 1;
+  final shows = {for (final i in items) i.label.split(' · ').first};
+  final what = one
       ? items.single.label
-      : '${items.first.label.split(' · ').first}: ${items.length} Folgen';
+      : shows.length == 1 && items.every((i) => i.isEpisode)
+      ? '${shows.first}: ${items.length} Folgen'
+      : '${items.length} Downloads';
   final deleteFile = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Download entfernen?'),
+      title: Text(one ? 'Download entfernen?' : 'Downloads entfernen?'),
       content: Text(
         !done
-            ? '$what\n\nDie angefangene Datei wird gelöscht.'
+            ? one
+                  ? '$what\n\nDie angefangene Datei wird gelöscht.'
+                  : '$what\n\nAngefangene Dateien werden gelöscht.'
             : onNas
-            ? '$what\n\nDie Datei wird vom NAS gelöscht.'
-            : items.length == 1
+            ? one
+                  ? '$what\n\nDie Datei wird vom NAS gelöscht.'
+                  : '$what\n\nDie Dateien werden vom NAS gelöscht.'
+            : one
             ? '$what\n\nSoll auch die Datei gelöscht werden?'
             : '$what\n\nSollen auch die Dateien gelöscht werden?',
       ),
@@ -60,9 +71,7 @@ Future<void> removeDownloads(
         if (done)
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              items.length == 1 ? 'Datei löschen' : 'Dateien löschen',
-            ),
+            child: Text(one ? 'Datei löschen' : 'Dateien löschen'),
           ),
         if (!onNas)
           FilledButton(
@@ -72,10 +81,11 @@ Future<void> removeDownloads(
       ],
     ),
   );
-  if (deleteFile == null) return;
-  for (final item in items) {
-    await model.downloads.remove(item.key, deleteFile: deleteFile);
-  }
+  if (deleteFile == null) return false;
+  await model.downloads.removeAll([
+    for (final i in items) i.key,
+  ], deleteFile: deleteFile);
+  return true;
 }
 
 class DownloadsPage extends StatefulWidget {
@@ -110,6 +120,61 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// Fertige wandern von selbst unter "Fertig".
   bool _done = false;
+
+  /// Schlüssel der Ausgewählten, `null`, solange nicht ausgewählt wird.
+  Set<String>? _selected;
+
+  /// Eine andere Ansicht beginnt ohne Auswahl.
+  void _show(VoidCallback change) => setState(() {
+    change();
+    _selected = null;
+  });
+
+  void _toggle(List<DownloadItem> items) => setState(() {
+    final selected = _selected ??= {};
+    final keys = [for (final i in items) i.key];
+    keys.every(selected.contains)
+        ? selected.removeAll(keys)
+        : selected.addAll(keys);
+  });
+
+  Widget _selectionBar(List<DownloadItem> items) {
+    final manager = model.downloads;
+    final selected = _selected;
+    // Inzwischen Fertiggewordene zählen nicht mehr mit.
+    final chosen = [
+      for (final i in items)
+        if (selected?.contains(i.key) ?? false) i,
+    ];
+    return SelectionBar(
+      selected: selected == null ? null : chosen.length,
+      onStart: () => setState(() => _selected = {}),
+      onAll: () => setState(() => _selected = {for (final i in items) i.key}),
+      onCancel: () => setState(() => _selected = null),
+      removeLabel: _done ? 'Löschen' : 'Entfernen',
+      onPause: _done
+          ? null
+          : () async {
+              for (final item in chosen) {
+                await manager.pause(item.key);
+              }
+              if (mounted) setState(() => _selected = null);
+            },
+      onResume: _done
+          ? null
+          : () async {
+              for (final item in chosen) {
+                await manager.resume(item.key);
+              }
+              if (mounted) setState(() => _selected = null);
+            },
+      onRemove: () async {
+        if (await removeDownloads(context, model, chosen) && mounted) {
+          setState(() => _selected = null);
+        }
+      },
+    );
+  }
 
   List<DownloadItem> get _shown => [
     for (final i in model.downloads.items)
@@ -164,7 +229,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         count: shown.length - onNas,
                         selected: !_nas,
                         big: true,
-                        onTap: () => setState(() => _nas = false),
+                        onTap: () => _show(() => _nas = false),
                       ),
                       _Pill(
                         icon: Icons.dns,
@@ -173,7 +238,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         selected: _nas,
                         big: true,
                         onTap: () {
-                          setState(() => _nas = true);
+                          _show(() => _nas = true);
                           _readNas();
                         },
                       ),
@@ -187,14 +252,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         label: 'Filme',
                         count: here.length - episodes,
                         selected: !_series,
-                        onTap: () => setState(() => _series = false),
+                        onTap: () => _show(() => _series = false),
                       ),
                       _Pill(
                         icon: Icons.tv,
                         label: 'Serien',
                         count: episodes,
                         selected: _series,
-                        onTap: () => setState(() => _series = true),
+                        onTap: () => _show(() => _series = true),
                       ),
                     ],
                   ),
@@ -208,7 +273,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                             .where((i) => i.state != DownloadState.done)
                             .length,
                         selected: !_done,
-                        onTap: () => setState(() => _done = false),
+                        onTap: () => _show(() => _done = false),
                       ),
                       _Pill(
                         icon: Icons.check_circle_outline,
@@ -218,7 +283,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                             .length,
                         selected: _done,
                         onTap: () {
-                          setState(() => _done = true);
+                          _show(() => _done = true);
                           _readNas();
                         },
                       ),
@@ -251,27 +316,36 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         style: const TextStyle(color: AppColors.error),
                       ),
                   ],
-                  if (_done && !_nas && shown.isNotEmpty)
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.clear_all),
-                      label: const Text('Fertige aus der Liste nehmen'),
-                      onPressed: manager.clearDone,
-                    ),
-                  if (!_done && shown.isNotEmpty)
+                  // Beim Auswählen ersetzt die Auswahlleiste die übrigen Knöpfe.
+                  if (_selected != null)
+                    if (items.isNotEmpty)
+                      _selectionBar(items)
+                    else
+                      const SizedBox()
+                  else
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.pause),
-                          label: const Text('Alle anhalten'),
-                          onPressed: manager.pauseAll,
-                        ),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.play_arrow),
-                          label: const Text('Alle fortsetzen'),
-                          onPressed: manager.resumeAll,
-                        ),
+                        if (items.isNotEmpty) _selectionBar(items),
+                        if (_done && !_nas && shown.isNotEmpty)
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.clear_all),
+                            label: const Text('Fertige aus der Liste nehmen'),
+                            onPressed: manager.clearDone,
+                          ),
+                        if (!_done && shown.isNotEmpty) ...[
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.pause),
+                            label: const Text('Alle anhalten'),
+                            onPressed: manager.pauseAll,
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Alle fortsetzen'),
+                            onPressed: manager.resumeAll,
+                          ),
+                        ],
                       ],
                     ),
                 ],
@@ -287,7 +361,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       ),
                     )
                   : _done
-                  ? FinishedView(model: model, items: items, series: _series)
+                  ? FinishedView(
+                      model: model,
+                      items: items,
+                      series: _series,
+                      selected: _selected,
+                      onToggle: _toggle,
+                    )
                   : ListView.separated(
                       itemCount: items.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
@@ -331,7 +411,16 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final active =
         item.state == DownloadState.running ||
         item.state == DownloadState.waiting;
+    final selected = _selected;
     return ListTile(
+      leading: selected == null
+          ? null
+          : Checkbox(
+              value: selected.contains(item.key),
+              onChanged: (_) => _toggle([item]),
+            ),
+      onTap: selected == null ? null : () => _toggle([item]),
+      onLongPress: () => _toggle([item]),
       title: Text(
         [
           item.label,
@@ -370,22 +459,26 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ),
         ],
       ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: active ? 'Anhalten' : 'Fortsetzen',
-            icon: Icon(active ? Icons.pause : Icons.play_arrow),
-            onPressed: () =>
-                active ? manager.pause(item.key) : manager.resume(item.key),
-          ),
-          IconButton(
-            tooltip: 'Entfernen',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => removeDownloads(context, model, [item]),
-          ),
-        ],
-      ),
+      // Beim Auswählen gelten die Knöpfe oben.
+      trailing: selected != null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: active ? 'Anhalten' : 'Fortsetzen',
+                  icon: Icon(active ? Icons.pause : Icons.play_arrow),
+                  onPressed: () => active
+                      ? manager.pause(item.key)
+                      : manager.resume(item.key),
+                ),
+                IconButton(
+                  tooltip: 'Entfernen',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => removeDownloads(context, model, [item]),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -411,47 +504,50 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const radius = BorderRadius.all(Radius.circular(40));
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        color: selected ? null : AppColors.surfaceHigh,
-        gradient: selected
-            ? const LinearGradient(
-                colors: [
-                  Color(0xFF0E9DB5),
-                  Color(0xFF7C4DEB),
-                  Color(0xFFD6337F),
-                ],
-              )
-            : null,
-        border: Border.all(
-          width: 2,
-          color: selected && big ? Colors.white : AppColors.outline,
-        ),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
+    return TvFrame(
+      radius: 40,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
           borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: big ? 24 : 16,
-              vertical: big ? 12 : 8,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Icon(icon, size: big ? 22 : 18),
-                Text(
-                  count > 0 ? '$label ($count)' : label,
-                  style: TextStyle(
-                    fontSize: big ? 16 : 13,
-                    fontWeight: FontWeight.bold,
+          color: selected ? null : AppColors.surfaceHigh,
+          gradient: selected
+              ? const LinearGradient(
+                  colors: [
+                    Color(0xFF0E9DB5),
+                    Color(0xFF7C4DEB),
+                    Color(0xFFD6337F),
+                  ],
+                )
+              : null,
+          border: Border.all(
+            width: 2,
+            color: selected && big ? Colors.white : AppColors.outline,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: big ? 24 : 16,
+                vertical: big ? 12 : 8,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Icon(icon, size: big ? 22 : 18),
+                  Text(
+                    count > 0 ? '$label ($count)' : label,
+                    style: TextStyle(
+                      fontSize: big ? 16 : 13,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

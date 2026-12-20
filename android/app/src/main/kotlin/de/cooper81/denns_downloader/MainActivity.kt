@@ -24,6 +24,17 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "denns/device")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "isTv") {
+                    result.notImplemented()
+                } else {
+                    result.success(
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                            packageManager.hasSystemFeature("amazon.hardware.fire_tv"),
+                    )
+                }
+            }
         // Der vom Nutzer gewählte Ordner auf dem Gerät.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "denns/saf")
             .setMethodCallHandler(folder::call)
