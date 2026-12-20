@@ -53,7 +53,7 @@ Die aktuelle Version findest du unter [Releases](https://github.com/Cooper81/Den
 | Gerät | Datei im Release |
 | --- | --- |
 | <img src="docs/icons/handy.png" width="22" height="22" align="top" alt=""> Aktuelle Android-Handys und Tablets | `…-android-arm64-v8a.apk` |
-| <img src="docs/icons/handy.png" width="22" height="22" align="top" alt=""> Ältere Android-Geräte | `…-android-armeabi-v7a.apk` |
+| <img src="docs/icons/handy.png" width="22" height="22" align="top" alt=""> Fire TV, Android TV und ältere Android-Geräte | `…-android-armeabi-v7a.apk` |
 | <img src="docs/icons/windows.png" width="22" height="22" align="top" alt=""> Windows | `…-windows-x64-setup.exe` (mit Auto-Update) oder `…-windows-x64.zip` |
 
 Prüfsummen stehen in `SHA256SUMS.txt` im Release.
@@ -75,6 +75,7 @@ neuen Versionen.
 - Standardordner: unter Windows `Downloads\Denns Downloader`, unter Android `Download/Denns Downloader`.
 - Unter Android wählst du Ordner auf dem Handy oder der SD-Karte in der Ordnerauswahl des Geräts; die App darf dann
   nur in diesen Ordner schreiben.
+- Fire TV und Android TV: mit der Fernbedienung bedienbar; die 32-Bit-APK nehmen.
 - Unter Android läuft das Laden bei ausgeschaltetem Bildschirm weiter; wischst du die App weg, setzt es beim nächsten Start fort.
 
 ## <img src="docs/icons/entwickler.png" width="28" height="28" align="top" alt=""> Für Entwickler
