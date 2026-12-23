@@ -111,6 +111,8 @@ class _HomePageState extends State<HomePage> {
                     onDestinationSelected: (page) => setState(() {
                       _page = page;
                       _opened.add(page);
+                      // Unter Downloads steht, was anderswo gesehen wurde.
+                      if (page == 2) unawaited(widget.model.refreshHistory());
                     }),
                     leading: size.height < 600
                         ? null
@@ -197,6 +199,8 @@ class _HomePageState extends State<HomePage> {
           onDestinationSelected: (page) => setState(() {
             _page = page;
             _opened.add(page);
+            // Unter Downloads steht, was anderswo gesehen wurde.
+            if (page == 2) unawaited(widget.model.refreshHistory());
           }),
           destinations: [
             const NavigationDestination(

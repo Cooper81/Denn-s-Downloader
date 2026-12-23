@@ -56,6 +56,7 @@ void main() {
         ]),
       );
       model = AppModel(
+        askLan: false,
         dataDirectory: temp,
         defaultRoot: temp.path,
         passwords: MemoryPasswords(),

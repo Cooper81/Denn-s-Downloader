@@ -17,6 +17,7 @@ void main() {
   late AppModel model;
 
   AppModel newModel([String? root]) => AppModel(
+    askLan: false,
     dataDirectory: Directory(p.join(temp.path, 'data')),
     defaultRoot: root ?? p.join(temp.path, 'ziel'),
     passwords: passwords,

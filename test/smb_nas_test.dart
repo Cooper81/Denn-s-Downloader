@@ -110,6 +110,7 @@ void main() {
           DiskNas(Directory(p.join(temp.path, 'nas'))),
     );
     model = AppModel(
+      askLan: false,
       dataDirectory: Directory(p.join(temp.path, 'data')),
       defaultRoot: temp.path,
       passwords: MemoryPasswords(),
@@ -232,6 +233,7 @@ void main() {
       );
       final root = p.join(temp.path, 'standard');
       model = AppModel(
+        askLan: false,
         dataDirectory: Directory(p.join(temp.path, 'data')),
         defaultRoot: root,
         passwords: MemoryPasswords(),
@@ -302,6 +304,7 @@ void main() {
     await prepare();
     final card = await Directory(p.join(temp.path, 'karte')).create();
     AppModel newModel() => AppModel(
+      askLan: false,
       dataDirectory: Directory(p.join(temp.path, 'data')),
       defaultRoot: temp.path,
       passwords: passwords,

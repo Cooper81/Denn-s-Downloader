@@ -27,6 +27,7 @@ void main() {
     final passwords = MemoryPasswords();
     final nas = FakeNas();
     AppModel newModel() => AppModel(
+      askLan: false,
       dataDirectory: Directory(p.join(temp.path, 'data')),
       defaultRoot: temp.path,
       passwords: passwords,

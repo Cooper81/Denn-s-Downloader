@@ -18,6 +18,7 @@ import 'storage/storage.dart';
 import 'xtream/xtream_client.dart';
 import 'xtream/xtream_credentials.dart';
 import 'xtream/xtream_models.dart';
+import 'history/watch_history.dart';
 
 /// Wo die Passwörter verschlüsselt liegen.
 abstract class PasswordStore {
@@ -94,6 +95,7 @@ class AppModel extends ChangeNotifier {
     required this.passwords,
     void Function(bool busy)? onBusy,
     NasAccess? nas,
+    this.askLan = true,
   }) : nas = nas ?? (Platform.isAndroid ? SmbNas() : WindowsNas()) {
     downloads = DownloadManager(
       stateFile: File(p.join(dataDirectory.path, 'downloads.json')),
@@ -124,6 +126,14 @@ class AppModel extends ChangeNotifier {
   final _sizes = SizeLookup();
   final _servers = <NasServer>[];
   int _nextNasId = 1;
+
+  /// Was auf anderen Geräten gesehen wurde, nach [WatchRecord.key].
+  Map<String, WatchRecord> watched = const {};
+  DateTime? _historyAt;
+  bool _historyBusy = false;
+
+  /// Ob nach IPTV-Geräten im WLAN gefragt wird. Im Test aus.
+  final bool askLan;
 
   XtreamClient? client;
   XtreamAccount? account;
@@ -254,6 +264,67 @@ class AppModel extends ChangeNotifier {
     };
   }
 
+  /// Setzt den Verlauf von Hand, für Tests.
+  @visibleForTesting
+  void showWatched(Map<String, WatchRecord> records) {
+    watched = records;
+    notifyListeners();
+  }
+
+  /// Holt den Seh-Verlauf des aktiven Profils: aus der Datei im Wurzelordner
+  /// der NAS-Freigabe und von IPTV-Geräten im WLAN. Höchstens einmal je
+  /// Minute, wenn nicht [force]. Ohne beides bleibt alles leer.
+  Future<void> refreshHistory({bool force = false}) async {
+    final profile = active;
+    final credentials = profile == null ? null : _credentials[profile.id];
+    final last = _historyAt;
+    if (profile == null ||
+        credentials == null ||
+        _historyBusy ||
+        (!force &&
+            last != null &&
+            DateTime.now().difference(last) < const Duration(seconds: 60))) {
+      return;
+    }
+    _historyBusy = true;
+    _historyAt = DateTime.now();
+    try {
+      final account = '${profile.server}|${profile.username}';
+      final roots = {
+        for (final folder in [movieFolder, seriesFolder]) ?shareRootOf(folder),
+      };
+      final sources = await Future.wait([
+        for (final root in roots)
+          readHistoryFile(
+            storage,
+            root,
+            profile: profile.name,
+            account: account,
+          ).timeout(const Duration(seconds: 15), onTimeout: () => {}),
+        if (askLan)
+          fetchHistoryFromLan(
+            profile: profile.name,
+            account: account,
+            secret: credentials.password,
+          ),
+      ]);
+      // Inzwischen das Profil gewechselt: Der Stand gehört nicht mehr hierher.
+      if (active?.id != profile.id) return;
+      final merged = mergeHistory(sources);
+      if (merged.length != watched.length ||
+          merged.entries.any(
+            (e) => watched[e.key]?.watchedAt != e.value.watchedAt,
+          )) {
+        watched = merged;
+        notifyListeners();
+      }
+    } on Object {
+      // Ohne NAS und ohne IPTV-Geräte bleibt der Stand leer.
+    } finally {
+      _historyBusy = false;
+    }
+  }
+
   Future<void> setConnections(int count) async {
     connections = count.clamp(1, 4);
     notifyListeners();
@@ -325,6 +396,8 @@ class AppModel extends ChangeNotifier {
       // Beschädigte Einstellungen: neu anmelden.
     }
     notifyListeners();
+    // Was auf anderen Geräten gesehen wurde, ohne den Start aufzuhalten.
+    unawaited(refreshHistory());
   }
 
   Future<void> _loadDownloads() async {
@@ -388,16 +461,20 @@ class AppModel extends ChangeNotifier {
     _credentials[profile.id] = credentials;
     _activeId = profile.id;
     await _save();
+    watched = const {};
     _connect(profile.id);
     await _loadDownloads();
     notifyListeners();
+    unawaited(refreshHistory(force: true));
   }
 
   Future<void> switchTo(int id) async {
     if (id == _activeId) return;
     _activeId = id;
+    watched = const {};
     _connect(id);
     notifyListeners();
+    unawaited(refreshHistory(force: true));
     await _save();
   }
 

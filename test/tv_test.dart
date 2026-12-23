@@ -22,6 +22,7 @@ void main() {
       final server = await FakeServer.start();
       addTearDown(server.close);
       model = AppModel(
+        askLan: false,
         dataDirectory: temp,
         defaultRoot: temp.path,
         passwords: MemoryPasswords(),

@@ -15,6 +15,7 @@ import '../download/nfo.dart';
 import '../storage/storage.dart';
 import 'downloads_page.dart' show formatBytes, removeDownloads;
 import '../tv/tv.dart';
+import 'progress_mark.dart';
 import 'selection_bar.dart';
 import 'theme.dart';
 
@@ -25,6 +26,10 @@ String _showOf(DownloadItem item) {
 }
 
 String _showName(DownloadItem item) => item.label.split(' · ').first;
+
+/// Schlüssel des Titels im Verlauf: m für Filme, e für Folgen.
+String _watchKey(DownloadItem item) =>
+    '${item.isEpisode ? 'e' : 'm'}${item.id}';
 
 /// "S01E02 · Flut" ohne den Namen der Serie.
 String _episodeName(DownloadItem item) {
@@ -149,7 +154,12 @@ class FinishedView extends StatelessWidget {
   final void Function(List<DownloadItem>) onToggle;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     if (!series) {
       return _Grid(
         children: [
@@ -158,6 +168,7 @@ class FinishedView extends StatelessWidget {
               key: ValueKey(item.key),
               title: item.label,
               badge: formatBytes(item.total),
+              mark: ProgressMark.of(model.watched[_watchKey(item)]),
               cover: _Cover(
                 model: model,
                 stem: item.posterPath,
@@ -186,6 +197,12 @@ class FinishedView extends StatelessWidget {
             badge: episodes.length == 1
                 ? '1 Folge'
                 : '${episodes.length} Folgen',
+            mark: ProgressMark.ofSeries(
+              episodes
+                  .where((e) => model.watched[_watchKey(e)]?.completed ?? false)
+                  .length,
+              episodes.length,
+            ),
             folder: true,
             cover: _Cover(
               model: model,
@@ -248,7 +265,7 @@ class _ShowPageState extends State<_ShowPage> {
     appBar: AppBar(title: Text(widget.name)),
     body: SafeArea(
       child: ListenableBuilder(
-        listenable: widget.model.downloads,
+        listenable: Listenable.merge([widget.model.downloads, widget.model]),
         builder: (context, _) {
           final episodes = [
             for (final i in widget.model.downloads.items)
@@ -351,6 +368,9 @@ class _ShowPageState extends State<_ShowPage> {
                           key: ValueKey(item.key),
                           title: _episodeName(item),
                           badge: formatBytes(item.total),
+                          mark: ProgressMark.of(
+                            widget.model.watched[_watchKey(item)],
+                          ),
                           cover: _Cover(
                             model: widget.model,
                             stem: item.thumbPath,
@@ -414,8 +434,12 @@ class _Tile extends StatelessWidget {
     required this.onLongPress,
     this.selected,
     this.folder = false,
+    this.mark,
     super.key,
   });
+
+  /// Gesehen oder Prozent, `null`, wenn noch nichts gesehen ist.
+  final Widget? mark;
 
   final String title;
   final String badge;
@@ -445,6 +469,12 @@ class _Tile extends StatelessWidget {
                   type: MaterialType.transparency,
                   child: InkWell(onTap: onTap, onLongPress: onLongPress),
                 ),
+                if (selected == null && mark != null)
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: IgnorePointer(child: mark),
+                  ),
                 if (selected case final chosen?)
                   Positioned(
                     top: 6,
