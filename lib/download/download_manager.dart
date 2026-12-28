@@ -293,9 +293,13 @@ class DownloadManager extends ChangeNotifier {
       if (item.state != DownloadState.done || deleteFile) {
         final path = contextOf(item.path);
         await storage.delete('${path.withoutExtension(item.path)}.nfo');
-        final thumb = item.thumbPath;
-        for (final type in _imageTypes) {
-          if (thumb != null) await storage.delete('$thumb.$type');
+        // Auch das "-poster", mit dem Denn's IPTV Folgen bebildert hat.
+        for (final picture in ['-thumb', '-poster']) {
+          for (final type in _imageTypes) {
+            await storage.delete(
+              '${path.withoutExtension(item.path)}$picture.$type',
+            );
+          }
         }
       }
       if (deleteFile && item.state == DownloadState.done) {
@@ -380,30 +384,42 @@ class DownloadManager extends ChangeNotifier {
     await _save();
   }
 
-  /// Räumt Vorschaubild und leer gewordene Ordner weg. Das Serienbild bleibt,
-  /// solange der Ordner der Serie noch anderes enthält.
+  /// Reste, mit denen ein Ordner nichts mehr enthält: Bilder, Beschreibungen
+  /// und was Windows oder das NAS selbst anlegen.
+  static bool _isLeftover(({String name, bool isDirectory, int size}) entry) {
+    final name = entry.name.toLowerCase();
+    if (entry.isDirectory) return name == '@eadir';
+    return name == 'thumbs.db' ||
+        name == 'desktop.ini' ||
+        name == '.ds_store' ||
+        name.endsWith('.nfo') ||
+        _imageTypes.any((type) => name.endsWith('.$type'));
+  }
+
+  static final _seasonFolder = RegExp(r'^(Staffel \d+|Specials)$');
+
+  /// Räumt die Ordner eines gelöschten Titels weg, sobald darin nur noch
+  /// Bilder und Beschreibungen liegen. Videos, angefangene Downloads und
+  /// andere Dateien halten den Ordner.
   Future<void> _tidy(DownloadItem item) async {
     final path = contextOf(item.path);
+    final file = path.basename(item.path).toLowerCase();
     var folder = path.dirname(item.path);
     final levels = item.isEpisode ? 2 : 1;
     for (var level = 0; level < levels; level++) {
+      final name = path.basename(folder);
+      // Nur eigene Ordner des Titels, nie der gewählte Ordner für Filme oder
+      // Serien, falls eine Datei direkt darin liegt.
+      final own = item.isEpisode && level == 0
+          ? _seasonFolder.hasMatch(name)
+          : file.startsWith(name.toLowerCase());
+      if (!own) return;
       final rest = await storage.list(folder);
-      if (rest == null) return;
-      final image = item.posterPath;
-      final onlyImage =
-          image != null &&
-          rest.every(
-            (e) =>
-                !e.isDirectory &&
-                (e.name == 'tvshow.nfo' ||
-                    path.equals(
-                      path.withoutExtension(path.join(folder, e.name)),
-                      image,
-                    )),
-          );
-      if (rest.isNotEmpty && !onlyImage) return;
+      if (rest == null || !rest.every(_isLeftover)) return;
       for (final entry in rest) {
-        await storage.delete(path.join(folder, entry.name));
+        if (!entry.isDirectory) {
+          await storage.delete(path.join(folder, entry.name));
+        }
       }
       await storage.deleteDirectory(folder);
       folder = path.dirname(folder);

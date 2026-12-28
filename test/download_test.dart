@@ -360,4 +360,45 @@ void main() {
       ('A & B', '<x> "y"', 'Eins, Zwei'),
     );
   });
+
+  test('der Ordner eines gelöschten Titels geht samt Bildresten', () async {
+    final show = (await model.series()).items.single;
+    final details = XtreamSeriesDetails.fromJson(
+      await model.client!.seriesInfo(show.id),
+    );
+    await model.download(await movie());
+    await model.downloadEpisodes(show, details.seasons.single.episodes);
+    final film = await waitFor('1:m11', DownloadState.done);
+    final first = await waitFor('1:e101', DownloadState.done);
+    await waitFor('1:e102', DownloadState.done);
+    final season = p.dirname(first.path);
+    // Wie von Denn's IPTV, Windows und einem NAS hinterlassen.
+    for (final name in [
+      '${p.withoutExtension(p.basename(first.path))}-poster.jpg',
+      'Nordlicht - S1 F9 Alt [9]-poster.jpg',
+      'Thumbs.db',
+    ]) {
+      await File(p.join(season, name)).writeAsBytes([1]);
+    }
+    await Directory(p.join(season, '@eaDir', 'x')).create(recursive: true);
+    await File(p.join(p.dirname(film.path), 'fanart.jpg')).writeAsBytes([1]);
+
+    await model.downloads.removeAll([
+      '1:m11',
+      '1:e101',
+      '1:e102',
+    ], deleteFile: true);
+    expect(await Directory(model.movieFolder).list().isEmpty, isTrue);
+    expect(await Directory(model.seriesFolder).list().isEmpty, isTrue);
+  });
+
+  test('fremde Dateien und der gewählte Ordner bleiben', () async {
+    await model.download(await movie());
+    final film = await waitFor('1:m11', DownloadState.done);
+    final subtitle = File(p.join(p.dirname(film.path), 'deutsch.srt'));
+    await subtitle.writeAsString('1');
+    await model.downloads.remove('1:m11', deleteFile: true);
+    expect(await subtitle.exists(), isTrue);
+    expect(await File(film.path).exists(), isFalse);
+  });
 }

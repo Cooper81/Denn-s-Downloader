@@ -2,6 +2,10 @@
 
 Jeder Abschnitt heißt wie die Version. Der Text daraus erscheint im Update-Fenster und auf der Release-Seite.
 
+## 1.12.1
+
+- Beim Löschen verschwinden auch die Ordner des Titels samt übrig gebliebener Bilder
+
 ## 1.12.0
 
 - Fertige Downloads zeigen, was schon gesehen wurde: ein Häkchen oder den Fortschritt in Prozent, Serienordner zählen ihre gesehenen Folgen. Der Stand kommt aus Denn's IPTV, vom NAS und von IPTV-Geräten im WLAN

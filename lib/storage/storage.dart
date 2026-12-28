@@ -96,7 +96,12 @@ class FileStorage implements Storage {
   }
 
   @override
-  Future<void> deleteDirectory(String path) => Directory(path).delete();
+  Future<void> deleteDirectory(String path) async {
+    // Vorschaubilder, die ein NAS selbst anlegt.
+    final thumbnails = Directory(contextOf(path).join(path, '@eaDir'));
+    if (await thumbnails.exists()) await thumbnails.delete(recursive: true);
+    await Directory(path).delete();
+  }
 }
 
 class _Writer implements FileWriter {
